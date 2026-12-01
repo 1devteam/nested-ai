@@ -1,0 +1,219 @@
+name: S0 baseline evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/s0-baseline-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s0-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUBJECT_SHA: d00604ed474b545318f49e516ff1ab9d8f65230a
+
+jobs:
+  structure:
+    name: Structural evidence (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: canonical-main
+            engine: bb4c7c805109ba43e623ef88680e307d5f6498fb
+          - label: canonical-candidate-unmerged
+            engine: d0e69bea4aafbd29454387de0711ae4da4238edd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          path: subject
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: 1devteam/graft_plus
+          ref: ${{ matrix.engine }}
+          path: instrument
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reconstruct twice against identical source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C subject rev-parse HEAD)" = "$SUBJECT_SHA"
+          test "$(git -C instrument rev-parse HEAD)" = "${{ matrix.engine }}"
+          printf 'subject=%s\nengine=%s\n' "$SUBJECT_SHA" "${{ matrix.engine }}" > evidence/revisions.txt
+          git -C subject ls-tree -r HEAD > evidence/source-tree.txt
+          python -m pip install --no-deps -e instrument
+          first=0
+          second=0
+          graft-plus reconstruct --subject subject --out evidence/pack-a > evidence/reconstruct-a.log 2>&1 || first=$?
+          graft-plus reconstruct --subject subject --out evidence/pack-b > evidence/reconstruct-b.log 2>&1 || second=$?
+          printf 'first=%s\nsecond=%s\n' "$first" "$second" > evidence/status.txt
+          cat evidence/reconstruct-a.log
+          cat evidence/reconstruct-b.log
+          python - <<'PY'
+          import collections, hashlib, json
+          from pathlib import Path
+          root = Path('evidence')
+          a, b = root/'pack-a', root/'pack-b'
+          names = ('dependency-graph.v1.json', 'dependency-graph.ascii.v1.txt',
+                   'graph-unresolved-ledger.v1.json', 'graph-change-set.v1.json')
+          hashes = {}
+          for name in names:
+              hashes[name] = {p.name: hashlib.sha256((p/name).read_bytes()).hexdigest()
+                              for p in (a,b)}
+          graph = json.loads((a/'dependency-graph.v1.json').read_text())
+          receipt = json.loads((a/'graft-plus-receipt.json').read_text())
+          counts = collections.Counter(n['type'] for n in graph['nodes'])
+          result = {'node_count':len(graph['nodes']), 'edge_count':len(graph['edges']),
+                    'node_types':dict(counts), 'receipt_status':receipt['status'],
+                    'subject_sha':receipt['subject_sha'], 'hashes':hashes,
+                    'deterministic':all(len(set(v.values())) == 1 for v in hashes.values())}
+          (root/'structural-summary.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          assert receipt['subject_sha'] == 'd00604ed474b545318f49e516ff1ab9d8f65230a'
+          assert result['deterministic'], 'Graph reproducibility mismatch'
+          PY
+          test "$first" = 0 && test "$second" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s0-structure-${{ matrix.label }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+  isolated-database:
+    name: Isolated database and test-collection evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: baseline
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: nested_baseline
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U baseline -d nested_baseline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://baseline:disposable-ci-only@127.0.0.1:5432/nested_baseline
+      REDIS_URL: redis://127.0.0.1:6379/0
+      NATS_URL: nats://127.0.0.1:4222
+      ENVIRONMENT: development
+      OTEL_ENABLED: 'false'
+      SECRET_KEY: disposable-baseline-ci-only-not-production
+      JWT_SECRET_KEY: disposable-baseline-ci-jwt-not-production
+      OPENAI_API_KEY: ''
+      ANTHROPIC_API_KEY: ''
+      GOOGLE_API_KEY: ''
+      XAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          path: subject
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install inherited dependencies and record resolved environment
+        working-directory: subject
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          git rev-parse HEAD > ../evidence/source-sha.txt
+          python --version > ../evidence/python-version.txt
+          python -m pip install -r requirements.txt > ../evidence/install.log 2>&1 || {
+            tail -n 80 ../evidence/install.log
+            exit 1
+          }
+          python -m pip freeze --all > ../evidence/resolved-dependencies.txt
+          python -m pip check > ../evidence/pip-check.txt
+      - name: Collect tests without execution and inspect migration head
+        working-directory: subject
+        shell: bash
+        run: |
+          set -euo pipefail
+          collect=0
+          heads=0
+          timeout 120s python -m pytest --collect-only -q --no-cov > ../evidence/test-collection.txt 2>&1 || collect=$?
+          python -m alembic heads > ../evidence/migration-heads.txt 2>&1 || heads=$?
+          printf 'collection=%s\nheads=%s\n' "$collect" "$heads" > ../evidence/collection-status.txt
+          tail -n 8 ../evidence/test-collection.txt
+          cat ../evidence/migration-heads.txt
+          test "$collect" = 0 && test "$heads" = 0
+      - name: Migrate disposable PostgreSQL and verify schema-only restore
+        if: always()
+        working-directory: subject
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          if ! python -m alembic upgrade head > ../evidence/migrate.log 2>&1; then
+            cat ../evidence/migrate.log
+            exit 1
+          fi
+          python -m alembic current > ../evidence/migration-current.txt
+          psql_exec() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U baseline "$@"; }
+          psql_exec -d nested_baseline -c 'SELECT current_database(), current_user, version();' > ../evidence/database.txt
+          psql_exec -d nested_baseline -c "SELECT schemaname,tablename,rowsecurity FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY 1,2;" > ../evidence/tables.txt
+          psql_exec -d nested_baseline -c 'SELECT rolname,rolsuper,rolbypassrls,rolcanlogin FROM pg_roles ORDER BY rolname;' > ../evidence/roles.txt
+          docker exec "$PG_CONTAINER" pg_dump -U baseline -Fc --schema-only nested_baseline > ../evidence/disposable-schema.dump
+          psql_exec -d postgres -c 'CREATE DATABASE nested_restore;'
+          docker exec -i "$PG_CONTAINER" pg_restore -U baseline --exit-on-error -d nested_restore < ../evidence/disposable-schema.dump
+          for db in nested_baseline nested_restore; do
+            docker exec "$PG_CONTAINER" pg_dump -U baseline --schema-only --no-owner --no-privileges "$db" |
+              sed -E '/^\\(un)?restrict /d' > "../evidence/$db.sql"
+          done
+          diff -u ../evidence/nested_baseline.sql ../evidence/nested_restore.sql > ../evidence/restore-diff.txt
+          cat ../evidence/migration-current.txt
+          cat ../evidence/tables.txt
+          echo "Disposable schema restore matched; NOT a production data restore or least-privilege proof."
+      - name: Bounded baseline health smoke
+        if: success()
+        working-directory: subject
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name nested-s0-nats -p 127.0.0.1:4222:4222 nats:2.10-alpine -js
+          trap 'docker rm -f nested-s0-nats >/dev/null 2>&1 || true' EXIT
+          code=0
+          timeout 120s python -m pytest -o addopts='' -v --tb=short tests/integration/test_api_endpoints.py::TestSystemEndpoints::test_health_check > ../evidence/health-smoke.log 2>&1 || code=$?
+          cat ../evidence/health-smoke.log
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s0-isolated-db-and-collection
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
