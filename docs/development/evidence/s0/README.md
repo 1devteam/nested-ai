@@ -1,20 +1,39 @@
 # S0 evidence checkpoint
 
-Evidence-only candidate against d00604ed474b545318f49e516ff1ab9d8f65230a. PR13 development specification is proposed, PR12 repair candidate is not baseline. No production changes, no CI gate suppression, no paid actions.
+S0 remains OPEN. Exact subject: d00604ed474b545318f49e516ff1ab9d8f65230a. PR13 specification proposed; PR12 is a repair candidate, not the baseline. This branch is evidence-only: no application changes, no live credentials, no production or financial actions, no inherited CI suppression.
 
-## Known evidence
-Main CI [44948286976](https://github.com/1devteam/nested-ai/actions/runs/44948286976): 543 unit tests passed of 912 collected, 55 integration selected, 8 passed and 1 failed before timeout, 46 not completed; type parser stops at prometheus_metrics.py:138; five Bandit findings; dependency scan and Docker skipped. Candidate [46592203205](https://github.com/1devteam/nested-ai/actions/runs/46592203205): 672 mypy errors in 60 files, 105 vulnerabilities across 23 packages, 4 integration failures, 50 pass and 2 skips, NATS cleanup errors. Unit/lint/Bandit pass; not release-ready. ci-diagnostics.json records actual visible node IDs and diagnostics; stage assignments preliminary. [Dependency audit](https://github.com/1devteam/nested-ai/actions/runs/46592203205/artifacts/15459906427).
+## Historical diagnostic evidence
 
-## Source-confirmed boundaries
-Recovery ref: 10b80b695cbe9189f763870b7cc9ad81d103051e. Archive ref: cd07968d3061e02147caba1ece40b4203f1acd51. VERSION 6.6.0. Existing CI test job provisions no DB/Redis/NATS; unit-only JSON summary is not integration truth; requirements has open ranges. session.py maps default local PostgreSQL URL to SQLite; conftest creates application lifespan per synchronous test client. Production Dockerfile runs migrations then four uvicorn workers; staging has no standalone worker; production declares two backend replicas and publishes internal service ports. Actual deployment exposure remains unknown. Alembic env imports models with Base.metadata; verify all ORM metadata. These are source findings, not live proof.
+Main CI [44948286976](https://github.com/1devteam/nested-ai/actions/runs/44948286976): 543 unit tests passed of 912 collected; 55 integration selected, 8 passed and 1 failed before timeout, 46 not completed; type parser stops at prometheus_metrics.py:138; five Bandit findings; dependency scan and Docker skipped. Candidate [46592203205](https://github.com/1devteam/nested-ai/actions/runs/46592203205): 672 mypy diagnostics in 60 files, 105 reported vulnerability rows across 23 packages, 4 integration failures, 50 passes and 2 skips; NATS cleanup errors. Unit/lint/Bandit passed. Not release-ready. ci-diagnostics.json retains visible test IDs and diagnostic rows. Candidate stage routing remains provisional.
 
-## Fresh evidence
-The workflow checks out exact unchanged main, reconstructs twice with canonical merged bb4c7c805109ba43e623ef88680e307d5f6498fb and separately unmerged d0e69bea4aafbd29454387de0711ae4da4238edd, records receipts and deterministic artifact hashes. A disposable PG15 job records resolver freeze, collection, migration, schema-only restore and bounded health check with no real provider keys. Synthetic superuser and schema restore are not least-privilege or production data recovery proof. Full browser/canonical reconciliation remains pending. No existing checks changed.
+## Fresh isolated proof — run 46619403906
 
-## Gate status
-- S0.1 PARTIAL: source refs and prior CI verified; fresh resolver/collection and actual deployment inventory pending.
-- S0.2 PARTIAL: prior atlas/browser pack exist; new canonical packs and reconciliation pending.
-- S0.3 PARTIAL: measured diagnostics retained; individual vulnerability reachability and contract ownership pending. PR12 changes remain candidates, not approved.
-- S0.4 BLOCKED for actual environment: disposable schema proof is not production data backup/restore. Need actual deployment inventory and approved isolated target.
+[Run](https://github.com/1devteam/nested-ai/actions/runs/46619403906) — all three jobs successful.
+- Recovery and archive refs verified: 10b80b695cbe9189f763870b7cc9ad81d103051e and cd07968d3061e02147caba1ece40b4203f1acd51. Main unchanged.
+- PostgreSQL 15.20; Alembic head d4e5f6a7b8c9; 26 tables. Schema-only dump/restore diff empty. Synthetic baseline role was superuser with BYPASSRLS; none of 26 tables had RLS enabled in this disposable database. This is not a least-privilege or production restore proof.
+- 192 resolved package entries, pip check passed, 912 tests collected. One actual TestClient health check passed in 2.57 s with disposable PG/Redis/NATS; no complete integration run or paid capability proof. Artifact 15472855697.
+- Merged canonical bb4c7c805109ba43e623ef88680e307d5f6498fb: 1833 nodes, 3476 edges, 223 declarations and 3 composed routes. Artifact 15471932555.
+- Unmerged canonical candidate d0e69bea4aafbd29454387de0711ae4da4238edd: 2053 nodes, 3696 edges, 223 declarations and 223 composed routes. Artifact 15472102122.
+- Independent archive verification confirmed both sets of emitted artifact SHA256 hashes across repeated runs, no duplicate IDs or dangling edges, all 223 candidate composed routes matched source-derived method, path, file and decorator line (including one WebSocket). Source archive was checked against the Git blob manifest: 366/372 matched; six differences/absences were README, docs and CI only; backend source matched exactly. Both canonical maps resolve 41/51 distinct curated capability anchors, 577 unresolved import references. Instrument integrity is not full semantic completeness or runtime behavior. Browser parity remains unproven.
+- Ten source-only capability anchors: AIAssetRegistry.register/get_dependencies/get_dependents; SnapshotStore.save_snapshot; DealClosingSaga.execute/_record_response/_close_deal/_record_revenue; MCPToolBridge.call_tool; AdaptiveLearningEngine.get_configuration. Direct source review required at relevant work packets; do not block on unrelated generic instrument enhancements.
 
-E0 OPEN. D01–D03 pending. S1 not started. Inspect diagnostic artifacts and address only S0 prerequisites and critical exposure. No restructuring.
+## Risk triage
+
+The original candidate audit artifact (15459906427) was reopened and compared to the fresh baseline freeze. All 23 flagged package versions match the fresh environment exactly. 105 scanner rows represent 68 distinct package/advisory-ID pairs; duplicates retained, not 105 independently established unique vulnerabilities. Fifteen baseline-only packages were absent from that audit. No fresh audit coverage or exploit reachability is claimed. Priority boundaries: FastAPI/Starlette/multipart request handling, jose/JWT authentication, LangChain/LangGraph/model and tool dependencies; development-tool findings separately reviewable. Do not equate direct imports with reachable vulnerability or absent direct imports with safety. Exact advisory rows, reported fix versions, direct backend import candidates, and version crosswalk are archived. Fresh dependency-only diagnostic checks the unchanged baseline with a separate scanner environment. No thresholds or skips altered.
+
+## Source boundaries still relevant
+
+Inherited test job provisions no DB/Redis/NATS and unit-only JSON summary cannot certify integration. requirements has open ranges. session.py can map default local PostgreSQL URL to SQLite; conftest creates application lifespan per synchronous client. Dockerfile.production runs migrations before four uvicorn workers; staging has no standalone worker; production declares two backend replicas and publishes internal service ports. Actual deployed exposure remains unknown. Alembic metadata includes only the explicitly registered model bases; verify full ownership before DDL.
+
+## Stage disposition
+
+- S0.1 PARTIAL: immutable source, recovery refs, fresh install/collection/manifest verified. Deployed environment and reproducible locked resolution still require review.
+- S0.2 PARTIAL: canonical route reconciliation and repeat hashes verified; critical S1 dependencies must be bounded by direct review, reviewed overlay only if useful. No diversion into instrument development. Current browser pack parity unverified.
+- S0.3 PARTIAL: measured failure inventory and advisory-version crosswalk preserved; fresh audit, individual exposure/ownership triage and PR12 disposition not complete. Critical exposed paths cannot be used until contained. No new release authorization.
+- S0.4 PARTIAL: disposable PG migration, schema restore and health verified. Actual data backup/restore, least privilege, full startup readiness and service-loss behavior unverified.
+
+E0 OPEN. D01–D03 remain owner decisions; S1 not started. Keep this evidence distinct from actual deployment and release status.
+
+## Evidence archive
+
+[Drive archive](https://drive.google.com/file/d/1i8hKbwbsXYojvgcHewL_bC8LpfF5-Npz/view) contains both original canonical packs, database/collection artifact, candidate audit, independent composition and capability crosswalks, dependency risk register and summary. GitHub artifacts have limited retention; preserve the archive. No runtime data or credentials included.
