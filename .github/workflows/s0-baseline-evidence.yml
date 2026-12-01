@@ -210,6 +210,34 @@ jobs:
           timeout 120s python -m pytest -o addopts='' -v --tb=short tests/integration/test_api_endpoints.py::TestSystemEndpoints::test_health_check > ../evidence/health-smoke.log 2>&1 || code=$?
           cat ../evidence/health-smoke.log
           exit "$code"
+      - name: Diagnose inherited API integration contracts against migrated PostgreSQL
+        if: success()
+        working-directory: subject
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This suite uses synthetic users/credits; no mission, live provider or real money.
+          docker run -d --name nested-s0-api-nats -p 127.0.0.1:4222:4222 nats:2.10-alpine -js
+          trap 'docker rm -f nested-s0-api-nats >/dev/null 2>&1 || true' EXIT
+          python - <<'PY'
+          import socket, time
+          deadline = time.monotonic() + 30
+          while True:
+              try:
+                  with socket.create_connection(("127.0.0.1", 4222), timeout=1):
+                      break
+              except OSError:
+                  if time.monotonic() >= deadline:
+                      raise
+                  time.sleep(0.5)
+          PY
+          status=0
+          timeout 240s python -m pytest -o addopts='' -v --tb=short \
+            --junitxml=../evidence/api-integration.xml tests/integration/test_api_endpoints.py \
+            > ../evidence/api-integration.log 2>&1 || status=$?
+          printf 'api_integration_exit=%s\n' "$status" > ../evidence/api-integration-status.txt
+          cat ../evidence/api-integration.log
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
