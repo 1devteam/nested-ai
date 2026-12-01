@@ -11,6 +11,8 @@ The development rule is **stability before ability**. Stability is measured agai
 
 ## Reading order and responsibility
 
+**Required first reading for every contributor:** [Development handoff and burden of proof](HANDOFF.md). Follow its workflow and closeout record before continuing a work package.
+
 1. [Baseline and disposition](BASELINE.md): present condition, evidence, source anchors and outstanding defects.
 2. [Architecture and ownership](ARCHITECTURE.md): system boundaries, state authority, proposed module placement and persistence.
 3. [Contract register](CONTRACTS.md): producer, receiver, downstream consumer, identity, failure semantics and proof.
