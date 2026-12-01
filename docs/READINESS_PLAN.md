@@ -1,5 +1,7 @@
 # Nested AI — Readiness and Advancement Plan
 
+> Historical recovery plan (2026-11-21). For the proposed current development direction, see [development authority](development/README.md). Upon owner adoption, that specification supersedes conflicting sequencing; preserve applicable readiness evidence and do not interpret historical CI configuration claims as current facts.
+
 **Baseline date:** 2026-11-21  
 **First operational checkpoint:** 2026-11-22  
 **Scope:** Restored OmniPath V6.6 / Nested AI. This is a readiness plan, not a declaration of readiness.
