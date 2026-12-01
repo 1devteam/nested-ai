@@ -135,7 +135,7 @@ class PrometheusMetrics:
         self.llm_tokens_used = Counter(
             "omnipath_llm_tokens_used_total",
             "Total tokens used",
-            ["provider", "model", "type"],  # type: prompt, completion
+            ["provider", "model", "type"],  # Token type: prompt, completion
         )
 
         # Counter for total LLM cost in USD

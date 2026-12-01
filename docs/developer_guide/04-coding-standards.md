@@ -26,12 +26,12 @@ flake8 backend/ tests/
 
 ## Type Checking
 
-The entire codebase is fully type-hinted. We use **MyPy** in strict mode to perform static type checking. This helps to catch a large class of bugs before the code is ever run.
+**Mypy** checks the backend for type and interface errors. Existing typing debt must be corrected; do not suppress errors simply to pass CI.
 
 To run the type checker locally:
 
 ```bash
-mypy backend/
+mypy -p backend --ignore-missing-imports --no-strict-optional --warn-unused-ignores --show-error-codes
 ```
 
 ## Security Scanning
@@ -39,7 +39,7 @@ mypy backend/
 We use two primary tools for automated security scanning:
 
 1.  **Bandit**: A static analysis tool that scans for common security vulnerabilities in Python code.
-2.  **Safety**: A tool that checks your installed Python dependencies for known security vulnerabilities.
+2.  **pip-audit**: A noninteractive scanner of installed Python dependencies for known vulnerabilities.
 
 These checks are run as part of the CI pipeline. You can also run them locally:
 
@@ -47,9 +47,14 @@ These checks are run as part of the CI pipeline. You can also run them locally:
 # Run Bandit
 bandit -r backend/
 
-# Run Safety (make sure to install dependencies first)
-pip install -r requirements.txt
-safety check
+# Audit the installed application dependencies using a separate scanner environment
+python -m pip install -r requirements.txt
+target_site="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+audit_env="$(mktemp -d)"
+python -m venv "$audit_env"
+"$audit_env/bin/python" -m pip install pip-audit==2.10.1
+"$audit_env/bin/pip-audit" --strict --path "$target_site"
+rm -rf "$audit_env"
 ```
 
 ## CI Enforcement

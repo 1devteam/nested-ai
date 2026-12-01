@@ -10,6 +10,7 @@ from typing import Dict, Any, List, Optional
 import subprocess
 import tempfile
 import os
+from pathlib import Path
 import logging
 
 from langchain_core.tools import Tool
@@ -17,6 +18,8 @@ from langchain_core.tools import Tool
 # BaseTool and ToolCategory live in base.py to prevent circular imports
 # with individual tool modules that import BaseTool but are also registered here.
 from backend.agents.tools.base import BaseTool, ToolCategory  # noqa: F401
+from backend.agents.tools.safe_calculator import evaluate_expression
+from backend.agents.tools.workspace import default_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +180,9 @@ Note: Only reads files in allowed directories."""
         Args:
             allowed_directories: List of allowed directory paths
         """
-        self.allowed_directories = allowed_directories or ["/tmp", "/home/ubuntu"]
+        self.allowed_directories = (
+            allowed_directories if allowed_directories is not None else [str(default_workspace())]
+        )
 
     async def execute(self, file_path: str) -> Dict[str, Any]:
         """
@@ -191,10 +196,12 @@ Note: Only reads files in allowed directories."""
         """
         try:
             # Resolve to absolute path
-            abs_path = os.path.abspath(file_path)
+            abs_path = str(Path(file_path).resolve())
 
             # Check if path is in allowed directories
-            allowed = any(abs_path.startswith(os.path.abspath(d)) for d in self.allowed_directories)
+            allowed = any(
+                Path(abs_path).is_relative_to(Path(d).resolve()) for d in self.allowed_directories
+            )
 
             if not allowed:
                 return {
@@ -248,7 +255,9 @@ Note: Only writes to allowed directories."""
         Args:
             allowed_directories: List of allowed directory paths
         """
-        self.allowed_directories = allowed_directories or ["/tmp"]
+        self.allowed_directories = (
+            allowed_directories if allowed_directories is not None else [str(default_workspace())]
+        )
 
     async def execute(self, file_path: str, content: str) -> Dict[str, Any]:
         """
@@ -263,10 +272,12 @@ Note: Only writes to allowed directories."""
         """
         try:
             # Resolve to absolute path
-            abs_path = os.path.abspath(file_path)
+            abs_path = str(Path(file_path).resolve())
 
             # Check if path is in allowed directories
-            allowed = any(abs_path.startswith(os.path.abspath(d)) for d in self.allowed_directories)
+            allowed = any(
+                Path(abs_path).is_relative_to(Path(d).resolve()) for d in self.allowed_directories
+            )
 
             if not allowed:
                 return {
@@ -323,30 +334,7 @@ Supports: +, -, *, /, **, sqrt, sin, cos, tan, log, etc."""
             Calculation result
         """
         try:
-            import math
-            import numpy as np
-
-            # Create a safe namespace for evaluation
-            safe_namespace = {
-                "__builtins__": {},
-                "abs": abs,
-                "round": round,
-                "min": min,
-                "max": max,
-                "sum": sum,
-                "sqrt": math.sqrt,
-                "sin": math.sin,
-                "cos": math.cos,
-                "tan": math.tan,
-                "log": math.log,
-                "log10": math.log10,
-                "exp": math.exp,
-                "pi": math.pi,
-                "e": math.e,
-                "np": np,
-            }
-
-            result = eval(expression, safe_namespace)
+            result = evaluate_expression(expression)
 
             return {"success": True, "expression": expression, "result": result}
 

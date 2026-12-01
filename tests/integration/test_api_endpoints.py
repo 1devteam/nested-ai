@@ -22,6 +22,19 @@ class TestSystemEndpoints:
         assert "service" in data
         assert "version" in data
 
+    def test_orchestration_services_are_wired(self, client: TestClient):
+        """The revenue agent consumes the actual configured workforce coordinator."""
+        from backend.main import get_revenue_agent, get_workforce_coordinator, get_mission_executor
+
+        coordinator = get_workforce_coordinator()
+        revenue = get_revenue_agent()
+        assert coordinator is not None
+        assert revenue is not None
+        assert revenue.coordinator is coordinator
+        assert coordinator.mission_executor is get_mission_executor()
+        assert coordinator.llm_service is not None
+        assert coordinator.marketplace is not None
+
     def test_root_endpoint(self, client: TestClient):
         """Test the root / endpoint"""
         response = client.get("/")
@@ -51,7 +64,8 @@ class TestEconomyEndpoints:
         """Test that economy endpoints require authentication"""
         response = client.get("/api/v1/economy/balance")
 
-        assert response.status_code == 403  # Forbidden (no auth header)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
 
     def test_get_agent_balances_with_auth(self, client: TestClient, auth_headers: dict):
         """Test retrieving agent balances with authentication"""
@@ -148,7 +162,8 @@ class TestPerformanceEndpoints:
         """Test that performance endpoints require authentication"""
         response = client.get("/api/v1/performance/agents")
 
-        assert response.status_code == 403  # Forbidden (no auth header)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
 
     def test_get_all_agent_performance(self, client: TestClient, auth_headers: dict):
         """Test retrieving performance metrics for all agents"""

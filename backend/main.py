@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
+import os
 import time
 
 # Import configuration
@@ -209,35 +210,42 @@ async def lifespan(app: FastAPI):
     except Exception as _vault_err:
         logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
 
-    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
-    logger.info("Initializing RevenueAgent...")
-    try:
-        from backend.orchestration.revenue_agent import RevenueAgent
-
-        global _revenue_agent_ref
-        _revenue_agent_ref = RevenueAgent(
-            llm_service=llm_service,
-            event_store=_event_store_ref,
-        )
-        app.state.revenue_agent = _revenue_agent_ref
-        logger.info("✅ RevenueAgent initialised")
-    except Exception as _rev_err:
-        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
-
-    # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
+    # Initialize WorkforceCoordinator before its consumer, RevenueAgent.
     logger.info("Initializing WorkforceCoordinator...")
+    global _workforce_coordinator_ref, _revenue_agent_ref
+    _workforce_coordinator_ref = None
+    _revenue_agent_ref = None
+    app.state.workforce_coordinator = None
+    app.state.revenue_agent = None
     try:
         from backend.orchestration.workforce_coordinator import WorkforceCoordinator
 
-        global _workforce_coordinator_ref
         _workforce_coordinator_ref = WorkforceCoordinator(
+            llm_service=llm_service,
             mission_executor=mission_executor,
             event_store=_event_store_ref,
+            marketplace=marketplace,
         )
         app.state.workforce_coordinator = _workforce_coordinator_ref
         logger.info("✅ WorkforceCoordinator initialised")
     except Exception as _wfc_err:
         logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
+
+    if _workforce_coordinator_ref is not None:
+        logger.info("Initializing RevenueAgent...")
+        try:
+            from backend.orchestration.revenue_agent import RevenueAgent
+
+            _revenue_agent_ref = RevenueAgent(
+                workforce_coordinator=_workforce_coordinator_ref,
+                event_store=_event_store_ref,
+            )
+            app.state.revenue_agent = _revenue_agent_ref
+            logger.info("✅ RevenueAgent initialised")
+        except Exception as _rev_err:
+            logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
+    else:
+        logger.warning("RevenueAgent unavailable because WorkforceCoordinator failed to initialise")
 
     # Initialize SchedulerService (APScheduler-backed recurring missions)
     logger.info("Initializing SchedulerService...")
@@ -599,4 +607,9 @@ app.include_router(revenue_router.router)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=settings.DEBUG)
+    uvicorn.run(
+        "backend.main:app",
+        host=os.environ.get("API_HOST", "127.0.0.1"),
+        port=8000,
+        reload=settings.DEBUG,
+    )

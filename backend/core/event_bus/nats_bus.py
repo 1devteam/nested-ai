@@ -11,7 +11,6 @@ import logging
 from datetime import datetime
 
 try:
-    import nats
     from nats.aio.client import Client as NATS
     from nats.js import JetStreamContext
 
@@ -50,8 +49,11 @@ class NATSEventBus:
     code changes at the call site.
     """
 
-    def __init__(self, nats_url: str = "nats://localhost:4222"):
+    def __init__(self, nats_url: str = "nats://localhost:4222", connect_timeout: float = 5.0):
         self.nats_url = nats_url
+        if connect_timeout <= 0:
+            raise ValueError("connect_timeout must be positive")
+        self.connect_timeout = connect_timeout
         self.nc: Optional[NATS] = None
         self.js: Optional[JetStreamContext] = None
         self._subscribers: Dict[str, list] = {}
@@ -74,19 +76,32 @@ class NATSEventBus:
             self._connected = True
             return
 
+        client = NATS()
         try:
-            self.nc = await nats.connect(self.nats_url)
-            self.js = self.nc.jetstream()
+            # Bound the initial connection without disabling reconnection
+            # after a successful startup.
+            await asyncio.wait_for(
+                client.connect(servers=[self.nats_url], connect_timeout=self.connect_timeout),
+                timeout=self.connect_timeout,
+            )
+            self.nc = client
+            self.js = client.jetstream()
             self._connected = True
             logger.info(f"Connected to NATS at {self.nats_url}")
-
-            # Create streams for different event types
             await self._setup_streams()
 
-        except Exception as e:
-            logger.error(f"Failed to connect to NATS: {e}")
-            logger.info("Falling back to in-memory stub mode")
-            self._connected = True  # Continue in stub mode
+        except (Exception, asyncio.CancelledError) as exc:
+            self.nc = None
+            self.js = None
+            self._connected = False
+            try:
+                await client.close()
+            except Exception:
+                logger.exception("Failed to close unsuccessful NATS connection")
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            logger.warning("NATS unavailable; using in-process delivery: %s", exc)
+            self._connected = True
 
     async def _setup_streams(self):
         """
@@ -143,9 +158,12 @@ class NATSEventBus:
 
         Like closing the connection to the post office
         """
-        if self.nc and self._connected:
-            await self.nc.close()
-            self._connected = False
+        client = self.nc
+        self.nc = None
+        self.js = None
+        self._connected = False
+        if client is not None:
+            await client.close()
             logger.info("Disconnected from NATS")
 
     async def publish(self, subject: str, data: dict):

@@ -18,6 +18,7 @@ from typing import Dict, List, Optional
 
 from backend.integrations.mcp.mcp_client import MCPServer
 from backend.core.logging_config import get_logger
+from backend.agents.tools.workspace import default_workspace
 
 logger = get_logger(__name__)
 
@@ -115,7 +116,7 @@ def _make_external_servers() -> List[MCPServerConfig]:
                         args=[
                             "-y",
                             "@modelcontextprotocol/server-filesystem",
-                            "/tmp",
+                            str(default_workspace()),
                         ],
                         env={**os.environ},
                     ),
