@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
+import os
 import time
 
 # Import configuration
@@ -599,4 +600,9 @@ app.include_router(revenue_router.router)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=settings.DEBUG)
+    uvicorn.run(
+        "backend.main:app",
+        host=os.environ.get("API_HOST", "127.0.0.1"),
+        port=8000,
+        reload=settings.DEBUG,
+    )
