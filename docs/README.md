@@ -4,7 +4,8 @@ This is the documentation entry point for the **V6.6 recovery baseline** of the 
 
 ## Current orientation
 
-- [Full readiness plan](READINESS_PLAN.md) — November 21–22 operational checkpoint, readiness gates, evidence requirements, and advancement toward recursive verification.
+- [Development authority](development/README.md) — proposed authoritative specification, baseline, architecture, contracts, full roadmap, qualification and owner decisions.
+- [Historical readiness plan](READINESS_PLAN.md) — recovery checkpoint and operational evidence gates; conflicting development order superseded upon adoption.
 - [Recovery and verification status](RECOVERY_STATUS.md) — baseline commits, what has been verified, and outstanding runtime risks.
 - [Repository README](../README.md) — current project identity, setup, and navigation.
 - [Testing guide](TESTING_GUIDE.md) — test commands; historical version labels and examples require source verification.
