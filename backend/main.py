@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 import time
+import sys
+import inspect
 
 # Import configuration
 from backend.config.settings import Settings
@@ -56,7 +58,7 @@ from backend.middleware.security_headers import SecurityHeadersMiddleware
 from backend.security.secrets_validator import validate_secrets
 from backend.core.cqrs.setup import setup_cqrs, teardown_cqrs
 from backend.integrations.mcp.setup import setup_mcp, teardown_mcp
-from typing import Optional
+from typing import Awaitable, Callable, Optional, Union
 
 # Configure logging
 logging.basicConfig(
@@ -95,13 +97,18 @@ async def lifespan(app: FastAPI):
     scheduler_candidate = None
     cleanup_errors: list[Exception] = []
 
-    async def cleanup(label, operation, *, asynchronous: bool = True) -> None:
+    async def cleanup(
+        label: str,
+        operation: Callable[[], Union[Awaitable[None], None]],
+        *, asynchronous: bool = True,
+    ) -> None:
         """Attempt each release independently, retaining cleanup failures."""
         try:
+            result = operation()
             if asynchronous:
-                await operation()
-            else:
-                operation()
+                if not inspect.isawaitable(result):
+                    raise TypeError(f"Expected asynchronous cleanup for {label}")
+                await result
         except Exception as exc:
             logger.exception("Lifecycle cleanup failed: %s", label)
             cleanup_errors.append(exc)
@@ -177,7 +184,10 @@ async def lifespan(app: FastAPI):
         if settings.NATS_ENABLED:
             try:
                 await event_bus.connect()
-                logger.info("✅ NATS Event Bus connected")
+                if event_bus.is_connected():
+                    logger.info("NATS Event Bus connected")
+                else:
+                    logger.warning("NATS unavailable; in-process delivery only")
             except Exception as e:
                 logger.warning(f"NATS connection failed, using stub mode: {e}")
         else:
@@ -360,8 +370,6 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         # Preserve the startup/request exception if cleanup also fails.
-        import sys
-
         original_error = sys.exc_info()[1]
         logger.info("Shutting down %s", settings.APP_NAME)
         # Invalidate published handles before releasing the resources they expose.
