@@ -63,7 +63,16 @@ jobs:
                       row.cost = 0.0
                   db.refresh.side_effect = refresh
                   tasks = BackgroundTasks()
-                  with patch.object(main, "get_mission_executor", side_effect=HTTPException(503)):
+                  from backend.models.domain.mission import MissionStatus
+                  from backend import database
+                  # Use the same synthetic row for post-admission persistence updates.
+                  bg_db = MagicMock()
+                  bg_db.query.return_value.filter.return_value.first.side_effect = (
+                      lambda: db.add.call_args.args[0]
+                  )
+                  with patch.object(main, "get_mission_executor", side_effect=HTTPException(503)) as lookup, patch.object(
+                      database, "SessionLocal", return_value=bg_db
+                  ):
                       try:
                           response = await missions.create_mission(
                               missions.MissionCreate(objective="synthetic", agent_id="synthetic-agent"),
@@ -71,12 +80,22 @@ jobs:
                           )
                       except HTTPException as exc:
                           assert exc.status_code == 503
+                          lookup.assert_called()
                           db.commit.assert_not_called()
+                          print("admission refused before commit")
                           return
+                      db.commit.assert_called()
+                      row = db.add.call_args.args[0]
+                      assert row.id == response.id
+                      assert row.status == MissionStatus.PENDING.value
+                      assert tasks.tasks, "accepted admission did not register execution"
                       await tasks()
-                  row = db.add.call_args.args[0]
-                  assert row.id == response.id
-                  assert row.status != "PENDING", "accepted mission abandoned in PENDING"
+                      lookup.assert_called()
+                  observed = str(row.status).lower()
+                  print(f"admitted={response.id} initial={response.status} final={observed} lookup_calls={lookup.call_count}")
+                  assert observed in {"failed", "rejected", "cancelled"}, (
+                      f"accepted mission abandoned in {observed}"
+                  )
 
               asyncio.run(exercise())
 
@@ -168,7 +187,7 @@ jobs:
               asyncio.run(exercise())
           PY
           code=0
-          timeout 150s python -m pytest -o addopts='' -v --tb=short --junitxml=evidence/faults.xml s0_admission_lifespan_probe.py > evidence/faults.log 2>&1 || code=$?
+          timeout 150s python -m pytest -o addopts='' -v --tb=short -rA --junitxml=evidence/faults.xml s0_admission_lifespan_probe.py > evidence/faults.log 2>&1 || code=$?
           cat evidence/faults.log
           printf 'exit=%s\n' "$code" > evidence/fault-status.txt
           exit "$code"
