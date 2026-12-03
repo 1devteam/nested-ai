@@ -1,0 +1,378 @@
+name: S0 lifecycle candidate qualification
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths: ['backend/**', '.github/workflows/s0-lifecycle-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  faults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SUBJECT_SHA: ${{ github.event.pull_request.head.sha }}
+      ENVIRONMENT: development
+      OTEL_ENABLED: 'false'
+      DATABASE_URL: postgresql://baseline:disposable-ci-only@127.0.0.1:5432/nested_baseline
+      SECRET_KEY: disposable-baseline-ci-only-not-production
+      JWT_SECRET_KEY: disposable-baseline-ci-jwt-not-production
+      OPENAI_API_KEY: ''
+      ANTHROPIC_API_KEY: ''
+      GOOGLE_API_KEY: ''
+      XAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact candidate
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          git rev-parse HEAD > evidence/source-sha.txt
+          python -m pip install -r requirements.txt > evidence/install.log 2>&1
+          python -m pip freeze --all > evidence/resolved.txt
+          python -m pip check > evidence/pip-check.txt
+      - name: Run lifecycle regression assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > s0_fault_probe.py <<'PY'
+          """Synthetic boundary fault probes; no provider calls or actual money."""
+          import asyncio
+          from types import SimpleNamespace
+          from unittest.mock import AsyncMock, MagicMock, patch
+          import pytest
+          
+          def test_nats_connection_truth():
+              from backend.core.event_bus import nats_bus as module
+          
+              async def exercise():
+                  bus = module.NATSEventBus("nats://127.0.0.1:1")
+                  with patch.object(module, "NATS_AVAILABLE", True), patch.object(
+                      module.nats, "connect", AsyncMock(side_effect=OSError("synthetic"))
+                  ):
+                      await bus.connect()
+                  assert not bus.is_connected(), "transport unavailable but reported connected"
+          
+              asyncio.run(exercise())
+          
+          def test_nats_local_shutdown():
+              from backend.core.event_bus import nats_bus as module
+          
+              async def exercise():
+                  bus = module.NATSEventBus()
+                  with patch.object(module, "NATS_AVAILABLE", False):
+                      await bus.connect()
+                      await bus.disconnect()
+                  assert not bus.is_connected(), "shutdown retained connected state"
+          
+              asyncio.run(exercise())
+          
+          @pytest.mark.parametrize("operation", ["charge", "reward"])
+          def test_marketplace_partial_mutation(operation):
+              from backend.economy.resource_marketplace import ResourceMarketplace
+          
+              async def exercise():
+                  market = ResourceMarketplace()
+                  market._redis_ready = True
+                  mutate = AsyncMock(return_value=900.0)
+                  append = AsyncMock(side_effect=OSError("synthetic append failure"))
+                  with patch.object(market, "_redis_mutate_balance", mutate), patch.object(
+                      market, "_redis_append_txn", append
+                  ):
+                      try:
+                          await getattr(market, operation)(
+                              "synthetic-tenant", "synthetic-agent", 1.0, "compute"
+                          )
+                      except Exception:
+                          pass
+                  mutate.assert_awaited_once()
+                  append.assert_awaited_once()
+                  assert not market._transactions["synthetic-tenant"], (
+                      "second storage authority used after ambiguous primary mutation"
+                  )
+          
+              asyncio.run(exercise())
+          
+          def test_required_mcp_partial_start_rollback():
+              from backend.integrations.mcp import setup as module
+          
+              async def exercise():
+                  client = MagicMock()
+                  client.start_server = AsyncMock(side_effect=[True, False])
+                  client.shutdown = AsyncMock()
+                  registry = MagicMock()
+                  registry.get_enabled.return_value = [
+                      SimpleNamespace(name="synthetic-a", required=False, server=object()),
+                      SimpleNamespace(name="synthetic-b", required=True, server=object()),
+                  ]
+                  with patch.object(module, "_mcp_client", None), patch.object(
+                      module, "MCPClient", return_value=client
+                  ), patch.object(module, "get_mcp_server_registry", return_value=registry), patch.object(
+                      module, "get_mcp_tool_bridge", return_value=MagicMock()
+                  ):
+                      with pytest.raises(RuntimeError, match="Required MCP server"):
+                          await module.setup_mcp()
+                      await module.teardown_mcp()
+                  client.shutdown.assert_awaited_once()
+          
+              asyncio.run(exercise())
+          
+          @pytest.mark.parametrize("outcome", ["REJECTED", "ERROR", "FAILED", "SUCCESS"])
+          def test_scheduler_outcome_projection(outcome):
+              from backend.core.scheduler.scheduler_service import SchedulerService
+          
+              async def exercise():
+                  job = SimpleNamespace(
+                      is_active=True, max_runs=None, run_count=0,
+                      tenant_id="synthetic-tenant", agent_id="synthetic-agent",
+                      mission_payload={"objective": "synthetic", "budget": 0},
+                  )
+                  read = MagicMock()
+                  read.get = AsyncMock(return_value=job)
+                  read.commit = AsyncMock()
+                  write = MagicMock()
+                  write.execute = AsyncMock()
+                  write.commit = AsyncMock()
+                  def context(session):
+                      cm = MagicMock()
+                      cm.__aenter__ = AsyncMock(return_value=session)
+                      cm.__aexit__ = AsyncMock(return_value=False)
+                      return cm
+                  factory = MagicMock(side_effect=[context(read), context(write)])
+                  executor = SimpleNamespace(
+                      execute_mission=AsyncMock(return_value={"status": outcome})
+                  )
+                  service = SchedulerService(factory, executor, None)
+                  with patch.object(service, "_emit_event", AsyncMock()):
+                      await service._trigger_job("synthetic-job")
+                  executor.execute_mission.assert_awaited_once()
+                  write.execute.assert_awaited_once()
+                  statement = write.execute.await_args.args[0]
+                  params = statement.compile().params
+                  expected = "success" if outcome == "SUCCESS" else "failed"
+                  assert params["last_run_status"] == expected, params
+          
+              asyncio.run(exercise())
+          def test_local_delivery_preserved():
+              from backend.core.event_bus import nats_bus as module
+          
+              async def exercise():
+                  bus = module.NATSEventBus()
+                  listener = AsyncMock()
+                  handler = AsyncMock(return_value={"ok": True})
+                  with patch.object(module, "NATS_AVAILABLE", False):
+                      await bus.connect()
+                      assert not bus.is_connected()
+                      await bus.subscribe("synthetic.subject", listener)
+                      await bus.publish("synthetic.subject", {"synthetic": True})
+                      listener.assert_awaited_once()
+                      bus.register_request_handler("synthetic.request", handler)
+                      assert await bus.request("synthetic.request", {}) == {"ok": True}
+                      await bus.disconnect()
+                      assert not bus.is_connected()
+          
+              asyncio.run(exercise())
+          
+          
+          def test_redis_failed_ping_releases_client():
+              from backend.economy import resource_marketplace as module
+          
+              async def exercise():
+                  client = SimpleNamespace(ping=AsyncMock(side_effect=OSError("synthetic ping")),
+                                           aclose=AsyncMock())
+                  market = module.ResourceMarketplace()
+                  with patch.object(module, "_REDIS_AVAILABLE", True), patch.object(
+                      module.aioredis, "from_url", return_value=client
+                  ):
+                      await market.connect()
+                  client.aclose.assert_awaited_once()
+                  assert market._redis is None
+                  assert not market._redis_ready
+                  await market.close()
+                  client.aclose.assert_awaited_once()
+          
+              asyncio.run(exercise())
+          
+          PY
+          cat > s0_admission_lifespan_probe.py <<'PY'
+          """Bounded synthetic fault checks; never dispatch real missions or tools."""
+          import asyncio
+          from contextlib import ExitStack, contextmanager
+          from types import SimpleNamespace
+          from unittest.mock import AsyncMock, MagicMock, patch
+          import pytest
+          
+          def test_missing_executor_does_not_abandon_admission():
+              from fastapi import BackgroundTasks, HTTPException
+              from backend import main
+              from backend.api.routes import missions
+          
+              async def exercise():
+                  db = MagicMock()
+                  db.query.return_value.filter.return_value.first.return_value = (
+                      SimpleNamespace(tenant_id="synthetic-tenant")
+                  )
+                  def refresh(row):
+                      row.tokens_used = 0
+                      row.cost = 0.0
+                  db.refresh.side_effect = refresh
+                  tasks = BackgroundTasks()
+                  from backend.models.domain.mission import MissionStatus
+                  from backend import database
+                  # Use the same synthetic row for post-admission persistence updates.
+                  bg_db = MagicMock()
+                  bg_db.query.return_value.filter.return_value.first.side_effect = (
+                      lambda: db.add.call_args.args[0]
+                  )
+                  with patch.object(main, "get_mission_executor", side_effect=HTTPException(503)) as lookup, patch.object(
+                      database, "SessionLocal", return_value=bg_db
+                  ):
+                      try:
+                          response = await missions.create_mission(
+                              missions.MissionCreate(objective="synthetic", agent_id="synthetic-agent"),
+                              tasks, {"tenant_id": "synthetic-tenant", "user_id": "synthetic-user"}, db,
+                          )
+                      except HTTPException as exc:
+                          assert exc.status_code == 503
+                          lookup.assert_called()
+                          db.commit.assert_not_called()
+                          print("admission refused before commit")
+                          return
+                      db.commit.assert_called()
+                      row = db.add.call_args.args[0]
+                      assert row.id == response.id
+                      assert row.status == MissionStatus.PENDING.value
+                      assert tasks.tasks, "accepted admission did not register execution"
+                      await tasks()
+                      lookup.assert_called()
+                  observed = str(row.status).lower()
+                  print(f"admitted={response.id} initial={response.status} final={observed} lookup_calls={lookup.call_count}")
+                  assert observed in {"failed", "rejected", "cancelled"}, (
+                      f"accepted mission abandoned in {observed}"
+                  )
+          
+              asyncio.run(exercise())
+          
+          @contextmanager
+          def isolated_lifespan(*, fail_executor=False):
+              from backend import main
+              from backend.core.event_sourcing import event_store_impl
+              from backend.core.saga import saga_orchestrator
+              from backend.core.vault import vault_service
+              from backend.core.scheduler import scheduler_service
+              from backend.orchestration import workforce_coordinator, revenue_agent
+              from backend.agents.compliance import policy_engine
+              sequence = []
+              async def close_bus():
+                  sequence.append("bus")
+              async def stop_scheduler():
+                  sequence.append("scheduler")
+              market = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
+              bus = SimpleNamespace(connect=AsyncMock(), disconnect=AsyncMock(side_effect=close_bus), is_connected=MagicMock(return_value=True))
+              scheduler = SimpleNamespace(start=AsyncMock(), stop=AsyncMock(side_effect=stop_scheduler))
+              executor = MagicMock()
+              with ExitStack() as stack:
+                  def replace(module, name, value):
+                      stack.enter_context(patch.object(module, name, value))
+                  for name in ("llm_service", "marketplace", "event_bus", "mission_executor",
+                               "_event_store_ref", "_scheduler_service_ref", "_vault_service_ref",
+                               "_workforce_coordinator_ref", "_revenue_agent_ref"):
+                      replace(main, name, None)
+                  replace(main, "validate_secrets", MagicMock())
+                  replace(main, "telemetry", MagicMock())
+                  replace(main, "prom_metrics", MagicMock())
+                  replace(main, "LLMService", MagicMock())
+                  replace(main, "ResourceMarketplace", MagicMock(return_value=market))
+                  replace(main, "NATSEventBus", MagicMock(return_value=bus))
+                  factory = MagicMock(return_value=executor)
+                  if fail_executor:
+                      factory.side_effect = RuntimeError("synthetic executor startup failure")
+                  replace(main, "MissionExecutor", factory)
+                  replace(main, "setup_cqrs", MagicMock())
+                  replace(main, "teardown_cqrs", MagicMock())
+                  replace(main, "setup_mcp", AsyncMock())
+                  replace(main, "teardown_mcp", AsyncMock())
+                  replace(event_store_impl, "EventStore", MagicMock())
+                  replace(saga_orchestrator, "SagaOrchestrator", MagicMock())
+                  replace(vault_service, "VaultService", MagicMock())
+                  replace(scheduler_service, "SchedulerService", MagicMock(return_value=scheduler))
+                  replace(workforce_coordinator, "WorkforceCoordinator", MagicMock())
+                  replace(revenue_agent, "RevenueAgent", MagicMock())
+                  replace(policy_engine, "get_policy_manager", MagicMock())
+                  stack.enter_context(patch.object(main.settings, "NATS_ENABLED", True))
+                  yield main, market, bus, scheduler, executor, sequence
+          
+          def test_partial_start_releases_acquired_dependencies():
+              async def exercise():
+                  with isolated_lifespan(fail_executor=True) as (main, market, bus, _, _, _):
+                      app = SimpleNamespace(state=SimpleNamespace())
+                      with pytest.raises(RuntimeError, match="synthetic executor startup failure"):
+                          async with main.lifespan(app):
+                              pytest.fail("startup should fail")
+                      market.connect.assert_awaited_once()
+                      bus.connect.assert_awaited_once()
+                      assert (market.close.await_count, bus.disconnect.await_count) == (1, 1)
+              asyncio.run(exercise())
+          
+          @pytest.mark.parametrize("invariant", ["marketplace", "ordering", "stale_executor"])
+          def test_repeated_lifespan_cleanup(invariant):
+              async def exercise():
+                  with isolated_lifespan() as (main, market, bus, scheduler, executor, sequence):
+                      app = SimpleNamespace(state=SimpleNamespace())
+                      stale = []
+                      for _ in range(2):
+                          async with main.lifespan(app):
+                              assert main.get_mission_executor() is executor
+                          try:
+                              main.get_mission_executor()
+                          except Exception:
+                              stale.append(False)
+                          else:
+                              stale.append(True)
+                      assert market.connect.await_count == 2
+                      assert scheduler.stop.await_count == 2
+                      assert bus.disconnect.await_count == 2
+                      if invariant == "marketplace":
+                          assert market.close.await_count == 2
+                      elif invariant == "ordering":
+                          assert sequence == ["scheduler", "bus", "scheduler", "bus"]
+                      else:
+                          assert stale == [False, False]
+              asyncio.run(exercise())
+          def test_cleanup_exception_does_not_skip_remaining_resources():
+              async def exercise():
+                  with isolated_lifespan() as (main, market, bus, scheduler, _, _):
+                      app = SimpleNamespace(state=SimpleNamespace())
+                      scheduler.stop.side_effect = RuntimeError("synthetic stop error")
+                      with pytest.raises(ExceptionGroup, match="Application lifecycle cleanup failed"):
+                          async with main.lifespan(app):
+                              pass
+                      market.close.assert_awaited_once()
+                      bus.disconnect.assert_awaited_once()
+                      with pytest.raises(Exception):
+                          main.get_mission_executor()
+          
+              asyncio.run(exercise())
+          
+          PY
+          code=0
+          timeout 150s python -m pytest -o addopts='' -v --tb=short -rA --junitxml=evidence/faults.xml \
+            s0_fault_probe.py s0_admission_lifespan_probe.py \
+            -k 'nats or mcp or repeated_lifespan or partial_start or local_delivery or redis_failed_ping or cleanup_exception' \
+            > evidence/faults.log 2>&1 || code=$?
+          cat evidence/faults.log
+          printf 'exit=%s\n' "$code" > evidence/fault-status.txt
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s0-lifecycle-candidate
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
