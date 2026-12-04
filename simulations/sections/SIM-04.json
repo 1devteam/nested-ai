@@ -1,0 +1,46 @@
+[
+  {
+    "id": "C01",
+    "kind": "dag",
+    "description": "failed predecessor before dependent",
+    "inputs": {
+      "predecessor": "FAILED"
+    },
+    "expected": "blocked",
+    "basis": "EX04; actual _execute_plan adds all dispatched IDs"
+  },
+  {
+    "id": "C02",
+    "kind": "dag",
+    "description": "successful predecessor before dependent",
+    "inputs": {
+      "predecessor": "SUCCESS"
+    },
+    "expected": "dispatch",
+    "basis": "EX04 positive model control"
+  },
+  {
+    "id": "C03",
+    "kind": "forward_edge",
+    "description": "plan references later node",
+    "inputs": {},
+    "expected": "preserve_or_reject_edge",
+    "basis": "EX04; only earlier IDs resolved"
+  },
+  {
+    "id": "C04",
+    "kind": "retry",
+    "description": "two workforce attempts",
+    "inputs": {},
+    "expected": "stable_command_distinct_attempts",
+    "basis": "N06/N07; new UUID per attempt"
+  },
+  {
+    "id": "C05",
+    "kind": "budget",
+    "description": "workforce dispatch omits parent cap",
+    "inputs": {},
+    "expected": "explicit_child_cap",
+    "basis": "N07; no budget kwarg, other enforcement unknown"
+  }
+]
