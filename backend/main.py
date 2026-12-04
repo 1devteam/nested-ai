@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 import time
+import sys
+import inspect
 
 # Import configuration
 from backend.config.settings import Settings
@@ -56,7 +58,7 @@ from backend.middleware.security_headers import SecurityHeadersMiddleware
 from backend.security.secrets_validator import validate_secrets
 from backend.core.cqrs.setup import setup_cqrs, teardown_cqrs
 from backend.integrations.mcp.setup import setup_mcp, teardown_mcp
-from typing import Optional
+from typing import Awaitable, Callable, Optional, Union
 
 # Configure logging
 logging.basicConfig(
@@ -88,283 +90,325 @@ async def lifespan(app: FastAPI):
     Application lifespan manager
     Handles startup and shutdown events
     """
-    # Startup
-    logger.info("=" * 60)
-    logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
-
-    # Validate secrets before anything else
-    try:
-        validate_secrets(environment=settings.ENVIRONMENT)
-    except Exception as _sec_err:
-        logger.critical(f"Secrets validation failed: {_sec_err}")
-        raise
-    logger.info(f"Environment: {settings.ENVIRONMENT}")
-    logger.info(f"Debug mode: {settings.DEBUG}")
-    logger.info("=" * 60)
-
-    # NOTE: Database migrations are run by the Dockerfile CMD before uvicorn starts
-    # (alembic upgrade head && uvicorn ...). Running migrations here would cause
-    # deadlocks when multiple uvicorn workers each try to migrate simultaneously.
-    logger.info("Database migrations handled by Dockerfile pre-start step")
-
-    # Initialize OpenTelemetry
-    if settings.OTEL_ENABLED:
-        logger.info("Initializing OpenTelemetry...")
-        telemetry.service_name = settings.OTEL_SERVICE_NAME
-        telemetry.otlp_endpoint = settings.OTEL_EXPORTER_OTLP_ENDPOINT
-        telemetry.enabled = settings.OTEL_ENABLED
-        telemetry.initialize()
-    else:
-        logger.info("OpenTelemetry disabled")
-
-    # Initialize Prometheus metrics
-    if settings.PROMETHEUS_ENABLED:
-        logger.info("✅ Prometheus metrics enabled")
-        prom_metrics.enabled = True
-        prom_metrics.set_app_info(version=settings.APP_VERSION, environment=settings.ENVIRONMENT)
-    else:
-        logger.info("Prometheus metrics disabled")
-        prom_metrics.enabled = False
-
-    # Initialize core services
     global llm_service, marketplace, event_bus, mission_executor
+    global _event_store_ref, _scheduler_service_ref, _vault_service_ref
+    global _workforce_coordinator_ref, _revenue_agent_ref
 
-    # Initialize LLM Service
-    logger.info("Initializing LLM Service...")
-    llm_service = LLMService(settings)
-    logger.info("✅ LLM Service initialized")
+    scheduler_candidate = None
+    cleanup_errors: list[Exception] = []
 
-    # Log LLM provider configuration
-    logger.info("LLM Providers configured:")
-    if settings.OPENAI_API_KEY:
-        logger.info("  - OpenAI: ✓")
-    if settings.ANTHROPIC_API_KEY:
-        logger.info("  - Anthropic (Claude): ✓")
-    if settings.GOOGLE_API_KEY:
-        logger.info("  - Google (Gemini): ✓")
-    if settings.XAI_API_KEY:
-        logger.info("  - xAI (Grok): ✓")
-    if settings.OLLAMA_BASE_URL:
-        logger.info(f"  - Ollama: ✓ ({settings.OLLAMA_BASE_URL})")
-
-    # Initialize Resource Marketplace (Redis-backed with in-memory fallback)
-    logger.info("Initializing Resource Marketplace...")
-    marketplace = ResourceMarketplace()
-    await marketplace.connect()
-    logger.info("✅ Resource Marketplace initialized")
-
-    # Initialize Event Bus
-    logger.info("Initializing NATS Event Bus...")
-    event_bus = NATSEventBus(settings.NATS_URL)
-    if settings.NATS_ENABLED:
+    async def cleanup(
+        label: str,
+        operation: Callable[[], Union[Awaitable[None], None]],
+        *, asynchronous: bool = True,
+    ) -> None:
+        """Attempt each release independently, retaining cleanup failures."""
         try:
-            await event_bus.connect()
-            logger.info("✅ NATS Event Bus connected")
-        except Exception as e:
-            logger.warning(f"NATS connection failed, using stub mode: {e}")
-    else:
-        logger.info("NATS disabled, using stub mode")
+            result = operation()
+            if asynchronous:
+                if not inspect.isawaitable(result):
+                    raise TypeError(f"Expected asynchronous cleanup for {label}")
+                await result
+        except Exception as exc:
+            logger.exception("Lifecycle cleanup failed: %s", label)
+            cleanup_errors.append(exc)
 
-    # Initialize Mission Executor (event_store wired in after CQRS init below)
-    logger.info("Initializing Mission Executor...")
-    mission_executor = MissionExecutor(
-        marketplace=marketplace, event_bus=event_bus, llm_service=llm_service
-    )
-    logger.info("✅ Mission Executor initialized")
-    # Initialize CQRS buses and wire EventStore into MissionExecutor
-    logger.info("Initializing CQRS buses...")
     try:
-        from backend.database.session import AsyncSessionLocal
-        from backend.core.event_sourcing.event_store_impl import EventStore as ESImpl
+        # Startup
+        logger.info("=" * 60)
+        logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
 
-        # Pass the session factory — EventStore opens its own session per operation
-        _event_store = ESImpl(session_factory=AsyncSessionLocal)
-        setup_cqrs(event_store=_event_store)
-        # Wire the same EventStore instance into the MissionExecutor
-        mission_executor.event_store = _event_store
-        # Make event store available as a FastAPI dependency
-        global _event_store_ref
-        _event_store_ref = _event_store
-        # Start the SagaOrchestrator — manages distributed transactions
-        from backend.core.saga.saga_orchestrator import SagaOrchestrator
+        # Validate secrets before anything else
+        try:
+            validate_secrets(environment=settings.ENVIRONMENT)
+        except Exception as _sec_err:
+            logger.critical(f"Secrets validation failed: {_sec_err}")
+            raise
+        logger.info(f"Environment: {settings.ENVIRONMENT}")
+        logger.info(f"Debug mode: {settings.DEBUG}")
+        logger.info("=" * 60)
 
-        saga_orchestrator = SagaOrchestrator(event_store=_event_store)
-        app.state.saga_orchestrator = saga_orchestrator
-        logger.info("✅ CQRS buses initialised — EventStore and SagaOrchestrator wired")
-    except Exception as _cqrs_err:
-        logger.warning(f"CQRS setup failed (non-fatal): {_cqrs_err}")
+        # NOTE: Database migrations are run by the Dockerfile CMD before uvicorn starts
+        # (alembic upgrade head && uvicorn ...). Running migrations here would cause
+        # deadlocks when multiple uvicorn workers each try to migrate simultaneously.
+        logger.info("Database migrations handled by Dockerfile pre-start step")
 
-    # Initialize VaultService (AES-256-GCM encrypted external API key storage)
-    logger.info("Initializing VaultService...")
-    try:
-        from backend.database.session import AsyncSessionLocal
-        from backend.core.vault.vault_service import VaultService
-
-        global _vault_service_ref
-        _vault_service_ref = VaultService(
-            session_factory=AsyncSessionLocal,
-            secret_key=settings.SECRET_KEY,
-        )
-        logger.info("✅ VaultService initialised")
-    except Exception as _vault_err:
-        logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
-
-    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
-    logger.info("Initializing RevenueAgent...")
-    try:
-        from backend.orchestration.revenue_agent import RevenueAgent
-
-        global _revenue_agent_ref
-        _revenue_agent_ref = RevenueAgent(
-            llm_service=llm_service,
-            event_store=_event_store_ref,
-        )
-        app.state.revenue_agent = _revenue_agent_ref
-        logger.info("✅ RevenueAgent initialised")
-    except Exception as _rev_err:
-        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
-
-    # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
-    logger.info("Initializing WorkforceCoordinator...")
-    try:
-        from backend.orchestration.workforce_coordinator import WorkforceCoordinator
-
-        global _workforce_coordinator_ref
-        _workforce_coordinator_ref = WorkforceCoordinator(
-            mission_executor=mission_executor,
-            event_store=_event_store_ref,
-        )
-        app.state.workforce_coordinator = _workforce_coordinator_ref
-        logger.info("✅ WorkforceCoordinator initialised")
-    except Exception as _wfc_err:
-        logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
-
-    # Initialize SchedulerService (APScheduler-backed recurring missions)
-    logger.info("Initializing SchedulerService...")
-    try:
-        from backend.database.session import AsyncSessionLocal
-        from backend.core.scheduler.scheduler_service import SchedulerService
-
-        global _scheduler_service_ref
-        _scheduler_service_ref = SchedulerService(
-            session_factory=AsyncSessionLocal,
-            mission_executor=mission_executor,
-            event_store=_event_store_ref,
-        )
-        await _scheduler_service_ref.start()
-        app.state.scheduler_service = _scheduler_service_ref
-        logger.info("✅ SchedulerService started")
-    except Exception as _sched_err:
-        logger.warning(f"SchedulerService init failed (non-fatal): {_sched_err}")
-
-    # Initialize MCP subsystem
-    logger.info("Initializing MCP subsystem...")
-    try:
-        await setup_mcp()
-        logger.info("✅ MCP subsystem initialised")
-    except Exception as _mcp_err:
-        logger.warning(f"MCP setup failed (non-fatal): {_mcp_err}")
-
-    # -------------------------------------------------------------------------
-    # Register the Pride Protocol as an immutable system-level governance policy.
-    # This policy cannot be deleted or modified via the API — it requires a code
-    # deployment to change. It is registered every startup from source constants.
-    # The preamble itself is enforced at the code level in assemble_prompt();
-    # this policy registration provides the audit and visibility layer.
-    # -------------------------------------------------------------------------
-    logger.info("Registering Pride Protocol governance policy...")
-    try:
-        from backend.agents.compliance.policy_engine import (
-            Policy,
-            PolicyAction,
-            PolicyStatus,
-            ActionType,
-            get_policy_manager,
-        )
-        from backend.agents.governance import PRIDE_PROTOCOL_VERSION
-
-        _pride_policy_id = "citadel.pride.v1"
-        _policy_manager = get_policy_manager()
-
-        # Only register if not already present (singleton PolicyManager persists
-        # across hot-reloads in development; skip re-registration gracefully).
-        if _policy_manager.get_policy(_pride_policy_id) is None:
-            _pride_policy = Policy(
-                policy_id=_pride_policy_id,
-                name="Pride Protocol — Citadel Core Governance",
-                description=(
-                    f"Immutable governance policy (v{PRIDE_PROTOCOL_VERSION}) that enforces "
-                    "the Pride Protocol on all agents. "
-                    "Proper actions / total actions >= 95%. "
-                    "Applied as a system prompt prefix to every agent LLM call."
-                ),
-                status=PolicyStatus.ACTIVE,
-                conditions=[],  # Applies to ALL agents unconditionally
-                actions=[
-                    PolicyAction(
-                        action_type=ActionType.LOG_EVENT,
-                        parameters={
-                            "event": "pride_protocol_applied",
-                            "version": PRIDE_PROTOCOL_VERSION,
-                        },
-                    )
-                ],
-                created_by="citadel.system",
-                priority=9999,  # Highest priority — evaluated before all other policies
-                applies_to=[],  # Empty = applies to all agent types
-                immutable=True,
-                metadata={
-                    "protocol_version": PRIDE_PROTOCOL_VERSION,
-                    "enforcement": "system_prompt_prefix",
-                    "source": "backend.agents.governance.pride_kernel",
-                },
-            )
-            _policy_manager.create_policy(_pride_policy)
-            logger.info(
-                f"✅ Pride Protocol policy registered: {_pride_policy_id} "
-                f"(v{PRIDE_PROTOCOL_VERSION}, immutable=True, priority=9999)"
-            )
+        # Initialize OpenTelemetry
+        if settings.OTEL_ENABLED:
+            logger.info("Initializing OpenTelemetry...")
+            telemetry.service_name = settings.OTEL_SERVICE_NAME
+            telemetry.otlp_endpoint = settings.OTEL_EXPORTER_OTLP_ENDPOINT
+            telemetry.enabled = settings.OTEL_ENABLED
+            telemetry.initialize()
         else:
-            logger.info(f"✅ Pride Protocol policy already registered: {_pride_policy_id}")
-    except Exception as _pride_err:
-        # Log but do not crash — the preamble is still enforced at the code level
-        # in assemble_prompt(). The policy registration is the audit layer.
-        logger.error(f"Pride Protocol policy registration failed: {_pride_err}")
+            logger.info("OpenTelemetry disabled")
 
-    logger.info("=" * 60)
-    logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} is ready!")
-    logger.info("📚 API Documentation: http://localhost:8000/docs")
-    logger.info("❤️  Health Check: http://localhost:8000/health")
-    logger.info(f"📊 Metrics: http://localhost:8000{settings.METRICS_ENDPOINT}")
-    if settings.OTEL_ENABLED:
-        logger.info("🔍 Traces: http://localhost:16686 (Jaeger UI)")
-    logger.info("=" * 60)
+        # Initialize Prometheus metrics
+        if settings.PROMETHEUS_ENABLED:
+            logger.info("✅ Prometheus metrics enabled")
+            prom_metrics.enabled = True
+            prom_metrics.set_app_info(version=settings.APP_VERSION, environment=settings.ENVIRONMENT)
+        else:
+            logger.info("Prometheus metrics disabled")
+            prom_metrics.enabled = False
 
-    yield
+        # Initialize core services
 
-    # Shutdown
-    logger.info(f"Shutting down {settings.APP_NAME}")
+        # Initialize LLM Service
+        logger.info("Initializing LLM Service...")
+        llm_service = LLMService(settings)
+        logger.info("✅ LLM Service initialized")
 
-    # Disconnect event bus
-    if event_bus:
-        logger.info("Disconnecting NATS Event Bus...")
-        await event_bus.disconnect()
+        # Log LLM provider configuration
+        logger.info("LLM Providers configured:")
+        if settings.OPENAI_API_KEY:
+            logger.info("  - OpenAI: ✓")
+        if settings.ANTHROPIC_API_KEY:
+            logger.info("  - Anthropic (Claude): ✓")
+        if settings.GOOGLE_API_KEY:
+            logger.info("  - Google (Gemini): ✓")
+        if settings.XAI_API_KEY:
+            logger.info("  - xAI (Grok): ✓")
+        if settings.OLLAMA_BASE_URL:
+            logger.info(f"  - Ollama: ✓ ({settings.OLLAMA_BASE_URL})")
 
-    # Stop SchedulerService
-    if _scheduler_service_ref is not None:
+        # Initialize Resource Marketplace (Redis-backed with in-memory fallback)
+        logger.info("Initializing Resource Marketplace...")
+        marketplace = ResourceMarketplace()
+        await marketplace.connect()
+        logger.info("✅ Resource Marketplace initialized")
+
+        # Initialize Event Bus
+        logger.info("Initializing NATS Event Bus...")
+        event_bus = NATSEventBus(settings.NATS_URL)
+        if settings.NATS_ENABLED:
+            try:
+                await event_bus.connect()
+                if event_bus.is_connected():
+                    logger.info("NATS Event Bus connected")
+                else:
+                    logger.warning("NATS unavailable; in-process delivery only")
+            except Exception as e:
+                logger.warning(f"NATS connection failed, using stub mode: {e}")
+        else:
+            logger.info("NATS disabled, using stub mode")
+
+        # Initialize Mission Executor (event_store wired in after CQRS init below)
+        logger.info("Initializing Mission Executor...")
+        mission_executor = MissionExecutor(
+            marketplace=marketplace, event_bus=event_bus, llm_service=llm_service
+        )
+        logger.info("✅ Mission Executor initialized")
+        # Initialize CQRS buses and wire EventStore into MissionExecutor
+        logger.info("Initializing CQRS buses...")
         try:
-            await _scheduler_service_ref.stop()
-            logger.info("✅ SchedulerService stopped")
-        except Exception as _sched_stop_err:
-            logger.warning(f"SchedulerService stop error: {_sched_stop_err}")
+            from backend.database.session import AsyncSessionLocal
+            from backend.core.event_sourcing.event_store_impl import EventStore as ESImpl
 
-    # Teardown MCP subsystem
-    await teardown_mcp()
-    # Teardown CQRS buses
-    teardown_cqrs()
+            # Pass the session factory — EventStore opens its own session per operation
+            _event_store = ESImpl(session_factory=AsyncSessionLocal)
+            setup_cqrs(event_store=_event_store)
+            # Wire the same EventStore instance into the MissionExecutor
+            mission_executor.event_store = _event_store
+            # Make event store available as a FastAPI dependency
+            _event_store_ref = _event_store
+            # Start the SagaOrchestrator — manages distributed transactions
+            from backend.core.saga.saga_orchestrator import SagaOrchestrator
 
-    telemetry.shutdown()
-    logger.info("✅ Shutdown complete")
+            saga_orchestrator = SagaOrchestrator(event_store=_event_store)
+            app.state.saga_orchestrator = saga_orchestrator
+            logger.info("✅ CQRS buses initialised — EventStore and SagaOrchestrator wired")
+        except Exception as _cqrs_err:
+            logger.warning(f"CQRS setup failed (non-fatal): {_cqrs_err}")
+
+        # Initialize VaultService (AES-256-GCM encrypted external API key storage)
+        logger.info("Initializing VaultService...")
+        try:
+            from backend.database.session import AsyncSessionLocal
+            from backend.core.vault.vault_service import VaultService
+
+            _vault_service_ref = VaultService(
+                session_factory=AsyncSessionLocal,
+                secret_key=settings.SECRET_KEY,
+            )
+            logger.info("✅ VaultService initialised")
+        except Exception as _vault_err:
+            logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
+
+        # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
+        logger.info("Initializing RevenueAgent...")
+        try:
+            from backend.orchestration.revenue_agent import RevenueAgent
+
+            _revenue_agent_ref = RevenueAgent(
+                llm_service=llm_service,
+                event_store=_event_store_ref,
+            )
+            app.state.revenue_agent = _revenue_agent_ref
+            logger.info("✅ RevenueAgent initialised")
+        except Exception as _rev_err:
+            logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
+
+        # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
+        logger.info("Initializing WorkforceCoordinator...")
+        try:
+            from backend.orchestration.workforce_coordinator import WorkforceCoordinator
+
+            _workforce_coordinator_ref = WorkforceCoordinator(
+                mission_executor=mission_executor,
+                event_store=_event_store_ref,
+            )
+            app.state.workforce_coordinator = _workforce_coordinator_ref
+            logger.info("✅ WorkforceCoordinator initialised")
+        except Exception as _wfc_err:
+            logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
+
+        # Initialize SchedulerService (APScheduler-backed recurring missions)
+        logger.info("Initializing SchedulerService...")
+        try:
+            from backend.database.session import AsyncSessionLocal
+            from backend.core.scheduler.scheduler_service import SchedulerService
+
+            scheduler_candidate = SchedulerService(
+                session_factory=AsyncSessionLocal,
+                mission_executor=mission_executor,
+                event_store=_event_store_ref,
+            )
+            await scheduler_candidate.start()
+            _scheduler_service_ref = scheduler_candidate
+            app.state.scheduler_service = _scheduler_service_ref
+            logger.info("✅ SchedulerService started")
+        except Exception as _sched_err:
+            logger.warning(f"SchedulerService init failed (non-fatal): {_sched_err}")
+            if scheduler_candidate is not None:
+                await scheduler_candidate.stop()
+                scheduler_candidate = None
+
+        # Initialize MCP subsystem
+        logger.info("Initializing MCP subsystem...")
+        try:
+            await setup_mcp()
+            logger.info("✅ MCP subsystem initialised")
+        except Exception as _mcp_err:
+            logger.warning(f"MCP setup failed (non-fatal): {_mcp_err}")
+
+        # -------------------------------------------------------------------------
+        # Register the Pride Protocol as an immutable system-level governance policy.
+        # This policy cannot be deleted or modified via the API — it requires a code
+        # deployment to change. It is registered every startup from source constants.
+        # The preamble itself is enforced at the code level in assemble_prompt();
+        # this policy registration provides the audit and visibility layer.
+        # -------------------------------------------------------------------------
+        logger.info("Registering Pride Protocol governance policy...")
+        try:
+            from backend.agents.compliance.policy_engine import (
+                Policy,
+                PolicyAction,
+                PolicyStatus,
+                ActionType,
+                get_policy_manager,
+            )
+            from backend.agents.governance import PRIDE_PROTOCOL_VERSION
+
+            _pride_policy_id = "citadel.pride.v1"
+            _policy_manager = get_policy_manager()
+
+            # Only register if not already present (singleton PolicyManager persists
+            # across hot-reloads in development; skip re-registration gracefully).
+            if _policy_manager.get_policy(_pride_policy_id) is None:
+                _pride_policy = Policy(
+                    policy_id=_pride_policy_id,
+                    name="Pride Protocol — Citadel Core Governance",
+                    description=(
+                        f"Immutable governance policy (v{PRIDE_PROTOCOL_VERSION}) that enforces "
+                        "the Pride Protocol on all agents. "
+                        "Proper actions / total actions >= 95%. "
+                        "Applied as a system prompt prefix to every agent LLM call."
+                    ),
+                    status=PolicyStatus.ACTIVE,
+                    conditions=[],  # Applies to ALL agents unconditionally
+                    actions=[
+                        PolicyAction(
+                            action_type=ActionType.LOG_EVENT,
+                            parameters={
+                                "event": "pride_protocol_applied",
+                                "version": PRIDE_PROTOCOL_VERSION,
+                            },
+                        )
+                    ],
+                    created_by="citadel.system",
+                    priority=9999,  # Highest priority — evaluated before all other policies
+                    applies_to=[],  # Empty = applies to all agent types
+                    immutable=True,
+                    metadata={
+                        "protocol_version": PRIDE_PROTOCOL_VERSION,
+                        "enforcement": "system_prompt_prefix",
+                        "source": "backend.agents.governance.pride_kernel",
+                    },
+                )
+                _policy_manager.create_policy(_pride_policy)
+                logger.info(
+                    f"✅ Pride Protocol policy registered: {_pride_policy_id} "
+                    f"(v{PRIDE_PROTOCOL_VERSION}, immutable=True, priority=9999)"
+                )
+            else:
+                logger.info(f"✅ Pride Protocol policy already registered: {_pride_policy_id}")
+        except Exception as _pride_err:
+            # Log but do not crash — the preamble is still enforced at the code level
+            # in assemble_prompt(). The policy registration is the audit layer.
+            logger.error(f"Pride Protocol policy registration failed: {_pride_err}")
+
+        logger.info("=" * 60)
+        logger.info(f"{settings.APP_NAME} v{settings.APP_VERSION} lifespan startup complete")
+        logger.info("📚 API Documentation: http://localhost:8000/docs")
+        logger.info("❤️  Health Check: http://localhost:8000/health")
+        logger.info(f"📊 Metrics: http://localhost:8000{settings.METRICS_ENDPOINT}")
+        if settings.OTEL_ENABLED:
+            logger.info("🔍 Traces: http://localhost:16686 (Jaeger UI)")
+        logger.info("=" * 60)
+
+        yield
+    finally:
+        # Preserve the startup/request exception if cleanup also fails.
+        original_error = sys.exc_info()[1]
+        logger.info("Shutting down %s", settings.APP_NAME)
+        # Invalidate published handles before releasing the resources they expose.
+        mission_executor = None
+        _event_store_ref = None
+        _scheduler_service_ref = None
+        _vault_service_ref = None
+        _workforce_coordinator_ref = None
+        _revenue_agent_ref = None
+        for name in ("mission_executor", "event_store", "saga_orchestrator",
+                     "revenue_agent", "workforce_coordinator", "scheduler_service"):
+            if hasattr(app.state, name):
+                delattr(app.state, name)
+
+        if scheduler_candidate is not None:
+            await cleanup("scheduler", scheduler_candidate.stop)
+        await cleanup("MCP", teardown_mcp)
+        await cleanup("CQRS", teardown_cqrs, asynchronous=False)
+        if event_bus is not None:
+            await cleanup("event bus", event_bus.disconnect)
+        if marketplace is not None:
+            await cleanup("marketplace", marketplace.close)
+        event_bus = None
+        marketplace = None
+        llm_service = None
+
+        from backend.database.session import async_engine, engine
+
+        await cleanup("async database engine", async_engine.dispose)
+        await cleanup("sync database engine", engine.dispose, asynchronous=False)
+        if settings.OTEL_ENABLED:
+            await cleanup("telemetry", telemetry.shutdown, asynchronous=False)
+
+        if cleanup_errors:
+            if original_error is None:
+                raise ExceptionGroup("Application lifecycle cleanup failed", cleanup_errors)
+            logger.error("Cleanup also failed while handling %r", original_error)
+        else:
+            logger.info("Shutdown complete")
 
 
 # Initialize FastAPI application

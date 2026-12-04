@@ -1,0 +1,36 @@
+name: SIM-01 design model reproduction
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/design/sim01.mjs'
+      - 'docs/development/evidence/s0/sim01-receipt.json'
+      - '.github/workflows/sim01-design-reproduction.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reproduce exact design receipt
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-sha.txt
+          node --version > evidence/node-version.txt
+          node simulations/design/sim01.mjs > evidence/sim01-receipt.json
+          cmp docs/development/evidence/s0/sim01-receipt.json evidence/sim01-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim01-design-reproduction
+          path: evidence/
+          if-no-files-found: error

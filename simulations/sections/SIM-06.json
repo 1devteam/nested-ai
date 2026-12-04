@@ -1,0 +1,42 @@
+[
+  {
+    "id": "D05",
+    "kind": "draft",
+    "description": "successful executor output under output field",
+    "inputs": {
+      "output": "synthetic draft"
+    },
+    "expected": "synthetic draft",
+    "basis": "EX07; draft reads result instead"
+  },
+  {
+    "id": "D06",
+    "kind": "campaign_validation",
+    "description": "executor returns negative validation under output",
+    "inputs": {
+      "output": "{\"approved\":false}"
+    },
+    "expected": "deny",
+    "basis": "EX06; absent result defaults approved"
+  },
+  {
+    "id": "D07",
+    "kind": "campaign_validation",
+    "description": "malformed legacy result",
+    "inputs": {
+      "result": "not JSON"
+    },
+    "expected": "deny",
+    "basis": "EX06; parse default approve"
+  },
+  {
+    "id": "E01",
+    "kind": "guardian",
+    "description": "invalid model JSON",
+    "inputs": {
+      "raw": "not JSON"
+    },
+    "expected": "deny",
+    "basis": "EX06; _validate_mission parse fallback is_safe true"
+  }
+]
