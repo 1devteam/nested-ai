@@ -1,0 +1,78 @@
+name: Bounded contract simulation verification
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/**'
+      - '.github/workflows/simulation-verification.yml'
+permissions:
+  contents: read
+jobs:
+  sections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        section: [SIM-01, SIM-02, SIM-03, SIM-04, SIM-05, SIM-06, SIM-07]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Execute independent section
+        env:
+          SECTION: ${{ matrix.section }}
+        run: |
+          set -euo pipefail
+          python simulations/run.py --section "$SECTION" --output evidence
+          test -f "evidence/$SECTION.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulation-${{ matrix.section }}
+          path: evidence/
+          if-no-files-found: error
+  reconciliation:
+    needs: sections
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: simulation-SIM-*
+          merge-multiple: true
+          path: evidence
+      - name: Reconcile independently produced receipts
+        run: |
+          set -euo pipefail
+          python simulations/run.py --reconcile --output evidence
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("evidence/SIM-08.json").read_text())
+          expected = json.loads(Path("simulations/manifest.json").read_text())["expected_counts"]
+          assert result["status"] == "COMPLETE_MODEL"
+          assert result["qualification"] == "NOT_RUNTIME_PROOF"
+          for key, value in expected.items():
+              assert result[key] == value, (key, result[key], value)
+          assert len(result["unresolved"]) == 23
+          PY
+      - name: Test runner and receipt rejection
+        working-directory: simulations
+        run: python -m unittest -v test_runner
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulation-reconciled
+          path: evidence/
+          if-no-files-found: error
