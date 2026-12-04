@@ -41,6 +41,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
           python -m pip freeze --all > evidence/dependencies.txt
           python simulations/compose03_matched.py --output evidence | tee evidence/matched.log
+      - name: Challenge relational boundaries
+        run: |
+          set -euo pipefail
+          python simulations/compose03_relational_challenge.py --output evidence/boundary.json | tee evidence/boundary.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

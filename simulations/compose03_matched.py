@@ -38,7 +38,7 @@ def compare(directory: Path) -> int:
     body={"schema_version":1,"evidence_class":"disposable_postgresql","revision":a["revision"],
           "checks":checks,"metrics":metrics,"passed":all(c["passed"] for c in checks),
           "limitations":["One sequential matched run in same runner, aggregate first; order bias remains.",
-                         "Full snapshot reconstruction remains in relational adapter.",
+                         "Full snapshots remain for evidence only; transaction reads are scoped.",
                          "Synthetic clock and proof; no production throughput claim."]}
     write_receipt(directory/"comparison.json",body)
     print(f"MATCHED checks={len(checks)} passed={sum(c['passed'] for c in checks)}")

@@ -1,7 +1,7 @@
 """Relational simulation adapter retaining the original operation callbacks.
 
 Explicit scoped locks, row-level deltas, SQL constraints, no parallel domain owner.
-Full snapshot reconstruction is intentionally retained for matched correctness.
+Transactions reconstruct only their declared scope; the complete snapshot is evidence-only.
 """
 from __future__ import annotations
 
@@ -75,21 +75,47 @@ class RelationalRepository(Repository):
     def read(conn) -> dict:
         return conn.execute("SELECT body FROM compose03_relational.snapshot").fetchone()[0]
 
+    @staticmethod
+    def read_scope(conn, scope: tuple[str,...]) -> dict:
+        """Read one consistent SQL statement after acquiring the relevant locks."""
+        if scope[0]=="admission":
+            return conn.execute("SELECT compose03_relational.admission_snapshot(%s)",(scope[1],)).fetchone()[0]
+        receipt_key=identity(tenant_for(scope[1]),scope[2]) if len(scope)==3 else None
+        return conn.execute("SELECT compose03_relational.command_snapshot(%s,%s)",
+                            (scope[1],receipt_key)).fetchone()[0]
+
     def snapshot(self) -> dict:
         with connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
             return self.read(conn)
 
+    @staticmethod
+    def validate_write(scope: tuple[str,...], table: str, key: str, value: Any, existing: bool) -> None:
+        """Reject writes beyond the lock/read boundary, including receipt collision witnesses."""
+        if scope[0]=="admission":
+            allowed=table in {"commands","keys","events","schedules","occurrences"}
+            owner=tenant_for(value if table=="keys" else value["command"]) if table in {"keys","events","occurrences"} else tenant_for(key)
+            if not allowed or owner!=scope[1] or (existing and table!="schedules"):
+                raise ValueError("Admission write outside scope")
+        else:
+            allowed=table in {"commands","attempts","effects","receipts","events"}
+            owner=key if table=="commands" else value.get("command")
+            if not allowed or owner!=scope[1]:
+                raise ValueError("Command write outside scope")
+            if table=="receipts" and (len(scope)!=3 or key!=identity(tenant_for(scope[1]),scope[2])):
+                raise ValueError("Receipt write outside identity scope")
+
     def transact(self, operation: Callable[[dict], Any], fault: bool=False, *,
                  scope: tuple[str,...] | None=None) -> Any:
-        if not scope or scope[0] not in {"admission","command"} or len(scope)<2:
+        if not scope or not ((scope[0]=="admission" and len(scope)==2) or
+                             (scope[0]=="command" and len(scope) in (2,3))):
             raise ValueError("Explicit operation scope required")
         with connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(identity(*scope[:2]),))
             if scope[0]=="command" and len(scope)==3:
                 conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                              (identity("receipt",tenant_for(scope[1]),scope[2]),))
-            before=self.read(conn)
+            before=self.read_scope(conn,scope)
             staged=deepcopy(before)
             result=operation(staged)
             if result is None:
@@ -99,6 +125,8 @@ class RelationalRepository(Repository):
                 if before[table].keys()-staged[table].keys():
                     raise ValueError("No deletion supported in qualification adapter")
                 for key,value in staged[table].items():
+                    if key not in before[table] or value!=before[table][key]:
+                        self.validate_write(scope,table,key,value,key in before[table])
                     if key not in before[table]:
                         insert(conn,table,columns(table,key,value))
                         if table=="commands":

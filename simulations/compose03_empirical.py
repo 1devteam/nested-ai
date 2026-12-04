@@ -142,7 +142,7 @@ def run(output: Path, backend: str = "aggregate") -> int:
         "environment":{"python":platform.python_version(),"platform":platform.platform(),"postgres":version},
         "workload":{"workers":LEVELS,"unique_per_level":UNIQUE,"duplicates_per_identity":DUPLICATES},
         "limitations":[("Single JSONB aggregate lock serializes all writes." if backend=="aggregate" else
-            "Scoped advisory locks and relational rows; reads reconstruct full snapshot; no production throughput claim."),
+            "Scoped advisory locks and relational rows; transaction reads limited to declared scope; no production throughput claim."),
             "Synthetic logical clock, grants, worker identity, provider receipts and artifact proof.",
             "Connection setup included in latency; no isolated lock wait measurement.",
             "No authenticated actor proof, full lifecycle, actual provider or transport integration; relational schema is simulation-only."],
