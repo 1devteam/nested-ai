@@ -29,11 +29,12 @@ def parallel(label: str, tasks: list[tuple[str, Callable]], workers: int) -> tup
                   "operations_per_second": len(rows)/elapsed, "workers": workers}
 
 
-def audit(tenant: str) -> dict:
+def audit(tenant: str, backend: str = "aggregate") -> dict:
     """Read committed database state independently, with SQL read-only transaction."""
     with connect() as conn:
         conn.execute("SET TRANSACTION READ ONLY")
-        row = conn.execute("""WITH root AS (SELECT body FROM compose03_empirical.aggregate),
+        root = {"aggregate": "compose03_empirical.aggregate", "relational": "compose03_relational.snapshot"}[backend]
+        row = conn.execute(f"""WITH root AS (SELECT body FROM {root}),
           commands AS (SELECT key, value FROM root, jsonb_each(body->'commands')
                        WHERE value->>'tenant'=%s),
           events AS (SELECT value FROM root, jsonb_each(body->'events')),
@@ -52,9 +53,16 @@ def audit(tenant: str) -> dict:
     return dict(zip(("commands","succeeded","events","occurrences","effects","receipts","version_mismatch"), row))
 
 
-def run(output: Path) -> int:
-    initialize()
-    repo = PostgresRepository()
+def run(output: Path, backend: str = "aggregate") -> int:
+    if backend == "aggregate":
+        initialize()
+        repo = PostgresRepository()
+    elif backend == "relational":
+        from compose03_relational import RelationalRepository, initialize as init_relational
+        init_relational()
+        repo = RelationalRepository()
+    else:
+        raise ValueError("Unsupported backend")
     a, l = Admission(repo), Lifecycle(repo)
     s = Scheduling(repo,a)
     rng = random.Random(SEED)
@@ -110,7 +118,7 @@ def run(output: Path) -> int:
         observations.extend(rows); phases.append({"phase":"finish",**stats})
         check(f"{tenant}:finish_count",UNIQUE,sum(row["result"] is True for row in rows))
         check(f"{tenant}:sql_audit",{"commands":UNIQUE,"succeeded":UNIQUE,"events":UNIQUE*5,
-            "occurrences":UNIQUE,"effects":UNIQUE,"receipts":UNIQUE,"version_mismatch":0},audit(tenant))
+            "occurrences":UNIQUE,"effects":UNIQUE,"receipts":UNIQUE,"version_mismatch":0},audit(tenant,backend))
     # Separate, sequential cancellation/lease-expiry case: logical time, real DB writes.
     tenant="recovery"
     grant=Grant(tenant,"p",fingerprint(intent),30)
@@ -130,13 +138,14 @@ def run(output: Path) -> int:
     check("unexpected_operation_errors",0,errors)
     receipt={"schema_version":1,"evidence_class":"disposable_postgresql",
         "qualification":"BOUNDED_EMPIRICAL_NOT_APPLICATION_PROOF",
-        "revision":os.environ.get("SUBJECT_SHA","local-unpinned"),"seed":SEED,
+        "revision":os.environ.get("SUBJECT_SHA","local-unpinned"),"seed":SEED,"backend":backend,
         "environment":{"python":platform.python_version(),"platform":platform.platform(),"postgres":version},
         "workload":{"workers":LEVELS,"unique_per_level":UNIQUE,"duplicates_per_identity":DUPLICATES},
-        "limitations":["Single JSONB aggregate lock serializes all writes; no production throughput claim.",
+        "limitations":[("Single JSONB aggregate lock serializes all writes." if backend=="aggregate" else
+            "Scoped advisory locks and relational rows; reads reconstruct full snapshot; no production throughput claim."),
             "Synthetic logical clock, grants, worker identity, provider receipts and artifact proof.",
             "Connection setup included in latency; no isolated lock wait measurement.",
-            "No normalized schema, authenticated actor proof, full lifecycle, actual provider or transport integration."],
+            "No authenticated actor proof, full lifecycle, actual provider or transport integration; relational schema is simulation-only."],
         "checks":checks,"phases":phases,"observations":observations,
         "final_state":repo.snapshot(),"passed":all(check["passed"] for check in checks)}
     write_receipt(output,receipt)
@@ -149,4 +158,6 @@ def run(output: Path) -> int:
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
-    raise SystemExit(run(parser.parse_args().output))
+    parser.add_argument("--backend",choices=("aggregate","relational"),default="aggregate")
+    args=parser.parse_args()
+    raise SystemExit(run(args.output,args.backend))

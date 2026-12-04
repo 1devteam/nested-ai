@@ -38,7 +38,8 @@ class Repository:
     def snapshot(self) -> dict:
         return deepcopy(self._state)
 
-    def transact(self, operation: Callable[[dict], Any], fault: bool = False) -> Any:
+    def transact(self, operation: Callable[[dict], Any], fault: bool = False, *,
+                 scope: tuple[str, ...] | None = None) -> Any:
         staged = self.snapshot()
         result = operation(staged)
         if fault or result is None:
@@ -84,7 +85,8 @@ class Admission:
     def submit(self, tenant: str, principal: str, token: str, intent: dict,
                grant: Grant, fault: bool = False) -> str | None:
         return self.repo.transact(
-            lambda db: self.stage(db, tenant, principal, token, intent, grant), fault)
+            lambda db: self.stage(db, tenant, principal, token, intent, grant), fault,
+            scope=("admission", tenant))
 
     def readback(self, key: str, tenant: str, principal: str, allowed: bool) -> dict | None:
         row = self.repo.snapshot()["commands"].get(key)
@@ -112,7 +114,7 @@ class Lifecycle:
                 "command": key, "worker": worker, "generation": row["generation"], "lease": row["lease"]}
             self.repo.event(db, key, "claimed")
             return row["generation"]
-        return self.repo.transact(apply)
+        return self.repo.transact(apply, scope=("command", key))
 
     def effect(self, key: str, worker: str, generation: int, effect: str, payload: Any) -> bool:
         def apply(db):
@@ -127,7 +129,7 @@ class Lifecycle:
                                   "digest": fingerprint(payload), "outcome": "intent"}
             self.repo.event(db, key, "effect_intent")
             return True
-        return bool(self.repo.transact(apply))
+        return bool(self.repo.transact(apply, scope=("command", key)))
 
     def receipt(self, key: str, worker: str, generation: int, effect: str,
                 rid: str, outcome: str, digest: str, fault: bool = False) -> bool:
@@ -148,7 +150,7 @@ class Lifecycle:
             record["outcome"] = outcome
             self.repo.event(db, key, "effect_receipt")
             return True
-        return bool(self.repo.transact(apply, fault))
+        return bool(self.repo.transact(apply, fault, scope=("command", key, rid)))
 
     def recover(self, key: str) -> bool:
         def apply(db):
@@ -160,7 +162,7 @@ class Lifecycle:
                        else "queued", worker=None)
             self.repo.event(db, key, "recovered")
             return True
-        return bool(self.repo.transact(apply))
+        return bool(self.repo.transact(apply, scope=("command", key)))
 
     def cancel(self, key: str, tenant: str, principal: str, request: str) -> bool:
         def apply(db):
@@ -176,7 +178,7 @@ class Lifecycle:
                 row["state"] = "cancelled" if row["generation"] == 0 else "reconciliation_required"
             self.repo.event(db, key, "cancel_requested")
             return True
-        return bool(self.repo.transact(apply))
+        return bool(self.repo.transact(apply, scope=("command", key)))
 
     def finish(self, key: str, worker: str, generation: int, artifact: str, verified: bool) -> bool:
         # Narrow synthetic acceptance/finalization in one transaction. Real proof binding open.
@@ -190,7 +192,7 @@ class Lifecycle:
             row.update(state="succeeded", acceptance=artifact, terminal_receipt=fingerprint([key, artifact]))
             self.repo.event(db, key, "terminal_success")
             return True
-        return bool(self.repo.transact(apply))
+        return bool(self.repo.transact(apply, scope=("command", key)))
 
 
 class Scheduling:
@@ -206,13 +208,13 @@ class Scheduling:
                                    "active": True, "deleted": False, "revision": 1,
                                    "intent_digest": fingerprint(intent)}
             return True
-        return bool(self.repo.transact(apply))
+        return bool(self.repo.transact(apply, scope=("admission", tenant)))
 
     def pause(self, tenant: str, schedule: str, delete: bool = False) -> None:
         def apply(db):
             db["schedules"][identity(tenant,schedule)].update(active=False, deleted=delete)
             return True
-        self.repo.transact(apply)
+        self.repo.transact(apply, scope=("admission", tenant))
 
     @staticmethod
     def occurrence(tenant: str, schedule: str, kind: str, slot: str, principal: str) -> str:
@@ -253,7 +255,7 @@ class Scheduling:
             db["occurrences"][oid] = {"command": key, "revision": revision,
                 "principal": principal, "digest": fingerprint(intent), "sequence": job["count"]}
             return key
-        result = self.repo.transact(apply,fault)
+        result = self.repo.transact(apply,fault,scope=("admission",tenant))
         return None if lost_ack else result
 
     def project(self, tenant: str, schedule: str, principal: str) -> dict | None:

@@ -47,7 +47,8 @@ class PostgresRepository(Repository):
         with connect() as conn:
             return conn.execute("SELECT body FROM compose03_empirical.aggregate WHERE id=1").fetchone()[0]
 
-    def transact(self, operation: Callable[[dict], Any], fault: bool = False) -> Any:
+    def transact(self, operation: Callable[[dict], Any], fault: bool = False, *,
+                 scope: tuple[str, ...] | None = None) -> Any:
         with connect() as conn:
             staged = conn.execute("SELECT body FROM compose03_empirical.aggregate WHERE id=1 FOR UPDATE").fetchone()[0]
             result = operation(staged)
