@@ -34,3 +34,40 @@ jobs:
           name: sim02-state-challenge
           path: evidence/
           if-no-files-found: error
+  postgres:
+    needs: mock
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: sim01
+          POSTGRES_PASSWORD: disposable-only
+          POSTGRES_DB: sim01_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sim01 -d sim01_disposable"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      SIM01_TEST_DSN: postgresql://sim01:disposable-only@127.0.0.1:5432/sim01_disposable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'psycopg[binary]==3.2.13'
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python simulations/design/sim02_postgres.py 2>&1 | tee evidence/postgres.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim02-postgres-challenge
+          path: evidence/
+          if-no-files-found: error
