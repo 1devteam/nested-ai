@@ -24,3 +24,7 @@ This supersedes sequential-only design qualification, not the historical source 
 No SIM-04 design qualification or progression to SIM-05 until COMPOSE-03 and COMPOSE-04 have actual execution receipts with required assertions passing and explicit residuals. A report containing independent model results is not a composition receipt. Each combined case uses the same state history and calls connected model operations rather than substituting expected output. Preserve scoped prior evidence; a new failure is a new finding, not a reason to rewrite history.
 
 Current status: process change only. Shared adapters, combined runner, and qualification evidence are still outstanding. No application change or E0 closure authorized.
+
+## Helper boundary
+
+Use `composition_helper.run_case` for deterministic JSON snapshots, exact probe inventory, first-divergence traces and case receipts in mock scenarios. The helper does not seed model randomness, provide a repository, authenticate actors, inject domain effects or confer stage qualification. Model owners supply connected operations; independent assertions supply observations. Use only synthetic JSON-safe data. Snapshot failures propagate and block evidence. Its unit controls are helper evidence only, not COMPOSE-03/04 evidence. Database and runtime adapters need separately qualified evidence capture.
