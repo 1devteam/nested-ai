@@ -1,0 +1,36 @@
+name: SIM-02 adversarial state qualification
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/design/sim02*'
+      - 'simulations/shared/**'
+      - '.github/workflows/sim02-state-challenge.yml'
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          node simulations/design/sim02_challenge.mjs > evidence/counterexamples.json
+          python simulations/design/sim02_mock.py 2>&1 | tee evidence/mock.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim02-state-challenge
+          path: evidence/
+          if-no-files-found: error
