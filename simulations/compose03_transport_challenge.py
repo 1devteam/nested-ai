@@ -19,7 +19,7 @@ from compose03_postgres import connect
 from compose03_relational import RelationalRepository, initialize as init_relational
 from compose03_transport import (initialize,pending,publish,apply,cursor,refresh_cache,
                                  cache_key,inspect,STREAM,SUBJECT,CONSUMER)
-from empirical_observer import write_receipt, summarize
+from empirical_observer import write_receipt
 from composition_helper import canonical
 
 
@@ -32,6 +32,7 @@ async def run(output: Path) -> int:
     checks,observations=[],[]
     def check(name,expected,actual):
         checks.append({"id":name,"expected":expected,"actual":actual,"passed":expected==actual})
+        print(f"CHECK {name} passed={expected==actual}",flush=True)
     async def timed(name,operation):
         start=perf_counter_ns()
         try:
@@ -46,17 +47,35 @@ async def run(output: Path) -> int:
         await asyncio.to_thread(subprocess.run,["docker",action,name],check=True,
                                 stdout=subprocess.DEVNULL,timeout=30)
     async def open_nats():
-        return await nats.connect("nats://127.0.0.1:4222",connect_timeout=1,
-                                  allow_reconnect=False,max_reconnect_attempts=0)
+        # A client connect_timeout bounds a socket attempt, not the whole retry loop.
+        # Keep ownership of the client so timeout cleanup is explicit.
+        client=nats.NATS()
+        try:
+            await asyncio.wait_for(client.connect("nats://127.0.0.1:4222",connect_timeout=1,
+                allow_reconnect=False,max_reconnect_attempts=1,reconnect_time_wait=.1),timeout=3)
+            return client
+        except BaseException:
+            await client.close()
+            raise
     async def retry_connect():
-        for _ in range(40):
-            try:
-                return await open_nats()
-            except (OSError,nats.errors.Error):
-                await asyncio.sleep(.25)
-        raise RuntimeError("NATS did not recover")
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    return await open_nats()
+                except (OSError,nats.errors.Error,TimeoutError):
+                    await asyncio.sleep(.25)
+    async def nats_unreachable():
+        # Verify intentional outage without invoking an unbounded reconnecting client.
+        try:
+            _,writer=await asyncio.wait_for(asyncio.open_connection("127.0.0.1",4222),timeout=1)
+        except (OSError,TimeoutError):
+            return True
+        writer.close()
+        await writer.wait_closed()
+        return False
     cache=redis.Redis(host="127.0.0.1",port=6379,socket_connect_timeout=1,socket_timeout=1,decode_responses=True)
     nc=None
+    environment={}
     try:
         nc=await retry_connect()
         js=nc.jetstream()
@@ -119,14 +138,19 @@ async def run(output: Path) -> int:
         await nc.close()
         nc=None
         await docker("stop","compose03-nats")
+        check("nats_unavailable",True,await nats_unreachable())
+        start=perf_counter_ns()
         try:
             unexpected=await open_nats()
-        except (OSError,nats.errors.Error):
+        except (OSError,nats.errors.Error,TimeoutError):
             unavailable=True
         else:
             unavailable=False
             await unexpected.close()
-        check("nats_unavailable",True,unavailable)
+        elapsed=perf_counter_ns()-start
+        observations.append({"operation":"bounded_failed_connect","elapsed_ns":elapsed,
+                             "result":unavailable,"error":None})
+        check("nats_client_fails_bounded",True,unavailable and elapsed<5_000_000_000)
         other=a.submit(tenant,"p","during-outage",intent,grant)
         check("domain_admission_during_nats_loss",True,other is not None)
         check("outage_event_pending",True,any(e["command"]==other for e in pending()))
@@ -199,6 +223,12 @@ async def run(output: Path) -> int:
         for row in observations:
             print(f"TRANSPORT operation={row['operation']} elapsed_ms={row['elapsed_ns']/1e6:.3f}")
         return 0 if body["passed"] else 1
+    except Exception as exc:
+        write_receipt(output,{"schema_version":1,"revision":os.environ.get("SUBJECT_SHA","local-unpinned"),
+            "evidence_class":"disposable_postgresql_redis_nats","environment":environment,
+            "checks":checks,"observations":observations,"failure":{"type":type(exc).__name__,"message":str(exc)},
+            "passed":False})
+        raise
     finally:
         cache.close()
         if nc is not None:
