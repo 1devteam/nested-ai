@@ -54,8 +54,14 @@ async def run(output: Path) -> int:
             await asyncio.wait_for(client.connect("nats://127.0.0.1:4222",connect_timeout=1,
                 allow_reconnect=False,max_reconnect_attempts=1,reconnect_time_wait=.1),timeout=3)
             return client
-        except BaseException:
-            await client.close()
+        except BaseException as original:
+            # nats-py 2.9 can raise AttributeError on close after failed TCP setup.
+            # Preserve the original error while reporting cleanup failure.
+            try:
+                await asyncio.wait_for(client.close(),timeout=1)
+            except Exception as cleanup:
+                original.add_note(f"NATS failed-connect cleanup: {type(cleanup).__name__}: {cleanup}")
+                print(f"NATS failed-connect cleanup: {type(cleanup).__name__}: {cleanup}",flush=True)
             raise
     async def retry_connect():
         async with asyncio.timeout(15):
