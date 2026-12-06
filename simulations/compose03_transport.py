@@ -45,8 +45,13 @@ async def publish(js, envelope: dict, *, persist_ack: bool=True, delivery_id: st
     return {"stream":ack.stream,"sequence":ack.seq,"duplicate":bool(ack.duplicate)}
 
 
-def apply(envelope: dict) -> str:
+def apply(envelope: dict, *, delivery_attempt: int | None = None,
+          max_deliver: int = 20) -> str:
     """Validate exact committed event and advance a contiguous consumer cursor atomically."""
+    if delivery_attempt is not None and (
+            type(delivery_attempt) is not int or delivery_attempt < 1
+            or type(max_deliver) is not int or max_deliver < 1):
+        raise ValueError("Positive delivery attempt and retry limit required")
     if not isinstance(envelope,dict) or set(envelope)!={"event_id","tenant","command","version","kind"}:
         return "invalid"
     if type(envelope["version"]) is not int or not all(isinstance(envelope[k],str) for k in
@@ -67,12 +72,79 @@ def apply(envelope: dict) -> str:
         previous=conn.execute("""SELECT version FROM compose03_transport.cursor
           WHERE consumer=%s AND tenant=%s AND command=%s""",(CONSUMER,tenant,command)).fetchone()
         if version!=(previous[0] if previous else 0)+1:
+            if delivery_attempt is not None:
+                conn.execute("""INSERT INTO compose03_transport.delivery_gap AS g
+                  (consumer,event_key,attempts,status) VALUES (%s,%s,%s,%s)
+                  ON CONFLICT(consumer,event_key) DO UPDATE SET
+                    attempts=GREATEST(g.attempts,EXCLUDED.attempts),
+                    status=CASE WHEN g.status='exhausted' THEN g.status ELSE EXCLUDED.status END""",
+                  (CONSUMER,envelope["event_id"],delivery_attempt,
+                   "exhausted" if delivery_attempt>=max_deliver else "deferred"))
             return "gap"
         conn.execute("INSERT INTO compose03_transport.inbox VALUES (%s,%s)",(CONSUMER,envelope["event_id"]))
         conn.execute("""INSERT INTO compose03_transport.cursor VALUES (%s,%s,%s,%s)
           ON CONFLICT(consumer,tenant,command) DO UPDATE SET version=EXCLUDED.version""",
           (CONSUMER,tenant,command,version))
+        conn.execute("""UPDATE compose03_transport.delivery_gap SET status='resolved'
+          WHERE consumer=%s AND event_key=%s""",(CONSUMER,envelope["event_id"]))
         return "applied"
+
+
+async def consume_delivery(msg, *, max_deliver: int, delay: float = .25) -> dict:
+    """Acknowledge only definitive outcomes; defer a gap after durable recording.
+
+    The caller must configure the broker with the same max_deliver.
+    Exhaustion is explicit and recoverable from committed PostgreSQL events.
+    """
+    if type(max_deliver) is not int or max_deliver < 1 or not 0 < delay <= 60:
+        raise ValueError("Invalid bounded delivery policy")
+    attempt=msg.metadata.num_delivered
+    try:
+        envelope=json.loads(msg.data)
+    except (ValueError,UnicodeError):
+        envelope=None
+    result=apply(envelope,delivery_attempt=attempt,max_deliver=max_deliver)
+    if result=="gap":
+        if attempt>=max_deliver:
+            await msg.term()
+            action="exhausted"
+        else:
+            await msg.nak(delay=delay)
+            action="deferred"
+    else:
+        await msg.ack_sync(timeout=2)
+        action="acknowledged"
+    return {"event":envelope,"disposition":result,"action":action,
+            "deliveries":attempt,"stream_sequence":msg.metadata.sequence.stream}
+
+
+def inspect_gaps() -> list[dict]:
+    """Read-only gap evidence, including retained resolved/exhausted history."""
+    with connect() as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        rows=conn.execute("""SELECT event_key,attempts,status FROM compose03_transport.delivery_gap
+          WHERE consumer=%s ORDER BY event_key""",(CONSUMER,)).fetchall()
+    return [dict(zip(("event_id","attempts","status"),r,strict=True)) for r in rows]
+
+
+def reconcile_exhausted(*, limit: int = 100) -> list[str]:
+    """Bounded replay of already received, exhausted events from durable truth.
+
+    Invoke on restart and periodically. The normal apply transaction revalidates
+    identity, deduplicates and serializes progress; no broker republication.
+    """
+    if type(limit) is not int or not 1<=limit<=1000:
+        raise ValueError("Invalid reconciliation limit")
+    with connect() as conn:
+        rows=conn.execute("""SELECT e.key,e.tenant_id,e.command,e.version,e.kind
+          FROM compose03_transport.delivery_gap g
+          JOIN compose03_relational.events e ON e.key=g.event_key
+          LEFT JOIN compose03_transport.cursor c ON c.consumer=g.consumer
+            AND c.tenant=e.tenant_id AND c.command=e.command
+          WHERE g.consumer=%s AND g.status='exhausted'
+            AND e.version=COALESCE(c.version,0)+1
+          ORDER BY e.tenant_id,e.command,e.version LIMIT %s""",(CONSUMER,limit)).fetchall()
+    return [r[0] for r in rows if apply(event(r))=="applied"]
 
 
 def cursor(tenant: str,command: str) -> int:

@@ -15,3 +15,11 @@ CREATE TABLE compose03_transport.cursor (
  PRIMARY KEY(consumer,tenant,command),
  FOREIGN KEY(tenant,command,version) REFERENCES compose03_relational.events(tenant_id,command,version)
 );
+
+-- Durable consumer gap evidence, not another domain-state authority.
+CREATE TABLE compose03_transport.delivery_gap (
+ consumer text NOT NULL, event_key text NOT NULL REFERENCES compose03_relational.events(key),
+ attempts integer NOT NULL CHECK(attempts>0),
+ status text NOT NULL CHECK(status IN ('deferred','exhausted','resolved')),
+ PRIMARY KEY(consumer,event_key)
+);
