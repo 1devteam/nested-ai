@@ -150,24 +150,13 @@ class Workforce:
         result = self.repo.transact(stage, fault, scope=("workforce", tenant, parent))
         return None if lost_ack else result
 
-    def cancellation(self, parent: str, tenant: str, principal: str, request: str) -> bool:
-        """Retryable propagation through canonical lifecycle, not a false stop."""
-        db = self.repo.snapshot()
-        plan = db["plans"].get(parent)
+    def cancellation(self, parent: str, tenant: str, principal: str, request: str,
+                     *, fault: bool = False) -> bool:
+        """Delegate all mutations to the canonical lifecycle transaction."""
+        plan = self.repo.snapshot()["plans"].get(parent)
         if not plan or (plan["tenant"], plan["principal"]) != (tenant, principal):
             return False
-        life = Lifecycle(self.repo)
-        if not life.cancel(parent, tenant, principal, request):
-            return False
-        # Read bindings after the parent cancellation commits. Admission and
-        # cancellation share the parent lock in the relational adapter.
-        db = self.repo.snapshot()
-        ok = True
-        for task in plan["nodes"]:
-            child = db["bindings"].get(identity(parent, task))
-            if child and db["commands"][child]["state"] not in TERMINAL:
-                ok = life.cancel(child, tenant, principal, identity(request, task)) and ok
-        return ok
+        return Lifecycle(self.repo).cancel(parent, tenant, principal, request, fault=fault)
 
     def project(self, parent: str, tenant: str, principal: str) -> dict | None:
         db = self.repo.snapshot()

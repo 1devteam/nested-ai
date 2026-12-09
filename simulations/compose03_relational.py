@@ -120,6 +120,10 @@ class RelationalRepository(Repository):
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                          (identity("receipt",tenant_for(scope[1]),scope[2]),))
 
+    @staticmethod
+    def validate_delta(scope, before, staged):
+        """Extension hook for multi-command transactions."""
+
     def transact(self, operation: Callable[[dict], Any], fault: bool=False, *,
                  scope: tuple[str,...] | None=None) -> Any:
         with connect() as conn:
@@ -130,6 +134,7 @@ class RelationalRepository(Repository):
             if result is None:
                 conn.rollback()
                 return None
+            self.validate_delta(scope,before,staged)
             for table in self.order:
                 if before[table].keys()-staged[table].keys():
                     raise ValueError("No deletion supported in qualification adapter")
