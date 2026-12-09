@@ -186,6 +186,20 @@ class Lifecycle:
             row = db["commands"][key]
             if not self.active(row, worker, generation) or row["cancel"] or not verified or not artifact:
                 return None
+            if "workforce_plan" in row["intent"]:
+                plan = db.get("plans", {}).get(key)
+                if not plan or fingerprint(plan["nodes"]) != row["intent"]["workforce_plan"]:
+                    return None
+                evidence = {}
+                for task in plan["nodes"]:
+                    child_key = db.get("bindings", {}).get(identity(key, task))
+                    child = db["commands"].get(child_key)
+                    if (not child or child["state"] != "succeeded" or not child["acceptance"]
+                            or child["terminal_receipt"] != fingerprint([child_key, child["acceptance"]])):
+                        return None
+                    evidence[task] = child["terminal_receipt"]
+                if artifact != fingerprint(evidence):
+                    return None
             if any(db["effects"].get(identity(key,e), {}).get("outcome") != "SUCCESS"
                    for e in row["intent"]["effects"]):
                 return None

@@ -105,30 +105,39 @@ class RelationalRepository(Repository):
             if table=="receipts" and (len(scope)!=3 or key!=identity(tenant_for(scope[1]),scope[2])):
                 raise ValueError("Receipt write outside identity scope")
 
-    def transact(self, operation: Callable[[dict], Any], fault: bool=False, *,
-                 scope: tuple[str,...] | None=None) -> Any:
+    order = ORDER
+    @staticmethod
+    def row_columns(table,key,value,staged):
+        return columns(table,key,value)
+
+    @staticmethod
+    def lock_scope(conn, scope: tuple[str,...] | None) -> None:
         if not scope or not ((scope[0]=="admission" and len(scope)==2) or
                              (scope[0]=="command" and len(scope) in (2,3))):
             raise ValueError("Explicit operation scope required")
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(identity(*scope[:2]),))
+        if scope[0]=="command" and len(scope)==3:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                         (identity("receipt",tenant_for(scope[1]),scope[2]),))
+
+    def transact(self, operation: Callable[[dict], Any], fault: bool=False, *,
+                 scope: tuple[str,...] | None=None) -> Any:
         with connect() as conn:
-            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(identity(*scope[:2]),))
-            if scope[0]=="command" and len(scope)==3:
-                conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-                             (identity("receipt",tenant_for(scope[1]),scope[2]),))
+            self.lock_scope(conn,scope)
             before=self.read_scope(conn,scope)
             staged=deepcopy(before)
             result=operation(staged)
             if result is None:
                 conn.rollback()
                 return None
-            for table in ORDER:
+            for table in self.order:
                 if before[table].keys()-staged[table].keys():
                     raise ValueError("No deletion supported in qualification adapter")
                 for key,value in staged[table].items():
                     if key not in before[table] or value!=before[table][key]:
                         self.validate_write(scope,table,key,value,key in before[table])
                     if key not in before[table]:
-                        insert(conn,table,columns(table,key,value))
+                        insert(conn,table,self.row_columns(table,key,value,staged))
                         if table=="commands":
                             for effect,payload in value["intent"]["effects"].items():
                                 insert(conn,"required_effects",{"tenant_id":value["tenant"],
@@ -136,7 +145,7 @@ class RelationalRepository(Repository):
                     elif value!=before[table][key]:
                         if table not in MUTABLE:
                             raise ValueError("Immutable record changed")
-                        update(conn,table,columns(table,key,value),columns(table,key,before[table][key]))
+                        update(conn,table,self.row_columns(table,key,value,staged),self.row_columns(table,key,before[table][key],before))
             if fault:
                 conn.rollback()
                 return None

@@ -92,7 +92,7 @@ class Workforce:
                 return None
             db["plans"][parent] = plan
             return True
-        return bool(self.repo.transact(stage, fault, scope=("admission", tenant)))
+        return bool(self.repo.transact(stage, fault, scope=("workforce", tenant, parent)))
 
     @staticmethod
     def accepted(row: dict | None, key: str) -> bool:
@@ -147,7 +147,7 @@ class Workforce:
             if child is not None:
                 db["bindings"][binding] = child
             return child
-        result = self.repo.transact(stage, fault, scope=("admission", tenant))
+        result = self.repo.transact(stage, fault, scope=("workforce", tenant, parent))
         return None if lost_ack else result
 
     def cancellation(self, parent: str, tenant: str, principal: str, request: str) -> bool:
@@ -159,6 +159,9 @@ class Workforce:
         life = Lifecycle(self.repo)
         if not life.cancel(parent, tenant, principal, request):
             return False
+        # Read bindings after the parent cancellation commits. Admission and
+        # cancellation share the parent lock in the relational adapter.
+        db = self.repo.snapshot()
         ok = True
         for task in plan["nodes"]:
             child = db["bindings"].get(identity(parent, task))
