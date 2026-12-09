@@ -1,0 +1,2 @@
+## T3 — failed connection cleanup preserves original exception
+T2 a628a84, run 47371502769, job 145175298749, artifact 15860365091 SHA256 6ea2d2f3693ed6e22bccaecb185f49b9e39edfa624eb47889cd1cc5ef92e4aa0. Logs show 21 passing checks through NATS outage detection; NoServersError was masked by AttributeError from client.close after failed TCP setup. T3 bounds cleanup, preserves original exception and logs cleanup failure. No change to domain or transport state. T2 partial receipt is failure evidence, not proof of recovery.

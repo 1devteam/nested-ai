@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "section_id": "SIM-02",
+  "status": "SCOPED_PASS",
+  "subject_sha": "1a3d1b5b3e140652774f380aa490245bfe201616",
+  "parent_qualification": "cffb0c280881b5fd9cff5f1b4763f5b92899fc30",
+  "scope": "Synthetic PostgreSQL cancellation/effect/acceptance ordering, atomic state and receipt persistence, not full transition lifecycle",
+  "run_id": 47279572970,
+  "obligations": [
+    {
+      "id": "SIM02-R01",
+      "owner": "SIM-02/S1.2–S1.3",
+      "requirement": "Implement complete legal transitions for failure, timeout, pause/resume, reconciliation exit, and accepted-success finalization after lease loss. Preserve definitive effects.",
+      "status": "OPEN"
+    },
+    {
+      "id": "SIM02-R02",
+      "owner": "SIM-06/S1",
+      "requirement": "Authenticate cancellation, worker, verifier, reconciler and stop actors; bind proof to tenant, command, attempt, effect and evidence content; do not accept strings/booleans as proof.",
+      "status": "OPEN"
+    },
+    {
+      "id": "SIM02-R03",
+      "owner": "SIM-07/S1.5",
+      "requirement": "Bind artifact acceptance to immutable artifact identity and terminal receipt; establish required-work inventory and truthful phase/projection adapters including legacy case migration.",
+      "status": "OPEN"
+    },
+    {
+      "id": "SIM02-R04",
+      "owner": "SIM-01/S1.2",
+      "requirement": "Integrate actual admission and claim with state repository; enforce tenant/role and sole-writer boundary for all tables, expected version and immutable receipts; enforce bounded lease after lock.",
+      "status": "OPEN"
+    },
+    {
+      "id": "SIM02-R05",
+      "owner": "SIM-05/S1–S2",
+      "requirement": "Resolve cancellation after external effect through provider reconciliation or verified compensation; no blind repeat or false stop. Paid effects remain excluded.",
+      "status": "OPEN"
+    },
+    {
+      "id": "SIM02-R06",
+      "owner": "SIM-08/S1",
+      "requirement": "Cross-section reconciliation using shared entity schema; validate schema field mappings and full transition/event/receipt linkage, not just envelope. Separate synthetic SQL schemas are not a unified implementation.",
+      "status": "OPEN"
+    }
+  ],
+  "next": "SIM-03 scheduler trigger, unique fire identity and truthful outcome projection; inherit SIM-01/02 without reopening their scoped proofs."
+}

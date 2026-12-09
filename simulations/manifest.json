@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "source_sha": "bd0943c5eefc2baafbdcfa93f9ec358da3ee2e6c",
+  "authority_sha": "01cd7f2f4a344b952b9243884c9b827680b00460",
+  "evidence_class": "source_model",
+  "sections": [
+    {
+      "id": "SIM-01",
+      "module": "sim_admission",
+      "scenario_ids": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06",
+        "A07",
+        "A08"
+      ],
+      "contracts": [
+        "C01",
+        "C03",
+        "N05",
+        "N06",
+        "N07"
+      ],
+      "owners": [
+        "admission",
+        "command persistence"
+      ],
+      "consumers": [
+        "mission API",
+        "executor",
+        "database",
+        "status API"
+      ],
+      "anchors": [
+        "backend/api/routes/missions.py:118–315",
+        "backend/orchestration/mission_executor.py:48–291"
+      ],
+      "assumptions": [
+        "Availability at request and dispatch can differ",
+        "DB may be writable or unavailable",
+        "Process crash and duplicate intent are hypothetical"
+      ],
+      "invariants": [
+        "HTTP 503 before commit if unavailable",
+        "Durable recovery and idempotent identity in S1"
+      ]
+    },
+    {
+      "id": "SIM-02",
+      "module": "sim_state",
+      "scenario_ids": [
+        "A09",
+        "A10"
+      ],
+      "contracts": [
+        "C03",
+        "N06"
+      ],
+      "owners": [
+        "canonical execution state"
+      ],
+      "consumers": [
+        "mission callback",
+        "cancel route",
+        "saga compensation",
+        "frontend status"
+      ],
+      "anchors": [
+        "backend/api/routes/missions.py",
+        "backend/models/domain/mission.py",
+        "backend/database/models.py"
+      ],
+      "assumptions": [
+        "New normalized rows only; historical uppercase rows excluded",
+        "Late callback after cancellation is modeled"
+      ],
+      "invariants": [
+        "Terminal state cannot be overwritten",
+        "Cancellation is not proof external effect stopped"
+      ]
+    },
+    {
+      "id": "SIM-03",
+      "module": "sim_scheduler",
+      "scenario_ids": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06"
+      ],
+      "contracts": [
+        "C03",
+        "N06",
+        "N07",
+        "EX05"
+      ],
+      "owners": [
+        "scheduler trigger"
+      ],
+      "consumers": [
+        "scheduler",
+        "executor",
+        "scheduled_jobs",
+        "event store"
+      ],
+      "anchors": [
+        "backend/core/scheduler/scheduler_service.py:402–526"
+      ],
+      "assumptions": [
+        "Trigger is invoked; active schedule reachability not proven"
+      ],
+      "invariants": [
+        "Only explicit successful outcome projects success",
+        "Stable durable identity before dispatch"
+      ]
+    },
+    {
+      "id": "SIM-04",
+      "module": "sim_workforce",
+      "scenario_ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05"
+      ],
+      "contracts": [
+        "C03",
+        "N06",
+        "N07",
+        "EX04"
+      ],
+      "owners": [
+        "workforce coordination"
+      ],
+      "consumers": [
+        "planner",
+        "DAG",
+        "executor",
+        "treasury"
+      ],
+      "anchors": [
+        "backend/orchestration/workforce_coordinator.py:330–568"
+      ],
+      "assumptions": [
+        "Constructor mismatch can prevent entry",
+        "Omitted budget argument does not prove overspend"
+      ],
+      "invariants": [
+        "Successful predecessor required",
+        "Stable logical ID, distinct attempts and child cap"
+      ]
+    },
+    {
+      "id": "SIM-05",
+      "module": "sim_saga",
+      "scenario_ids": [
+        "D01",
+        "D02",
+        "D03",
+        "D04"
+      ],
+      "contracts": [
+        "C03",
+        "N06",
+        "N07",
+        "EX07"
+      ],
+      "owners": [
+        "compensation coordination"
+      ],
+      "consumers": [
+        "saga step",
+        "executor",
+        "mission persistence",
+        "marketplace"
+      ],
+      "anchors": [
+        "backend/core/saga/saga_orchestrator.py:159–210",
+        "backend/core/saga/saga_orchestrator.py:347–480"
+      ],
+      "assumptions": [
+        "Conditional on reachable saga and existing mission row",
+        "No external compensation proven"
+      ],
+      "invariants": [
+        "Non-success stops advancement",
+        "Cancellation requires definitive effect state"
+      ]
+    },
+    {
+      "id": "SIM-06",
+      "module": "sim_governance",
+      "scenario_ids": [
+        "D05",
+        "D06",
+        "D07",
+        "E01"
+      ],
+      "contracts": [
+        "N05",
+        "N07",
+        "EX06",
+        "EX07"
+      ],
+      "owners": [
+        "existing governance"
+      ],
+      "consumers": [
+        "campaign saga",
+        "Guardian",
+        "executor",
+        "tool bridge"
+      ],
+      "anchors": [
+        "backend/core/saga/saga_orchestrator.py:925–1005",
+        "backend/orchestration/mission_executor.py:293–362"
+      ],
+      "assumptions": [
+        "Campaign binding currently unresolved",
+        "Malformed or missing output synthetic only"
+      ],
+      "invariants": [
+        "Correct output contract",
+        "Missing or malformed approval denies or defers"
+      ]
+    },
+    {
+      "id": "SIM-07",
+      "module": "sim_execution",
+      "scenario_ids": [
+        "E02",
+        "E03",
+        "E04"
+      ],
+      "contracts": [
+        "C03",
+        "C04",
+        "N07",
+        "N10"
+      ],
+      "owners": [
+        "executor",
+        "event authority"
+      ],
+      "consumers": [
+        "swarm aggregator",
+        "event store",
+        "observer"
+      ],
+      "anchors": [
+        "backend/orchestration/mission_executor.py"
+      ],
+      "assumptions": [
+        "Injected branch errors and event loss; no provider effects"
+      ],
+      "invariants": [
+        "Partial or total failure is not success",
+        "Missing durable evidence is explicit"
+      ]
+    }
+  ],
+  "reconciliation": "SIM-08",
+  "expected_counts": {
+    "scenarios": 32,
+    "current_matches": 3,
+    "narrow_matches": 9
+  }
+}
