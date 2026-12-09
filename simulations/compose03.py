@@ -48,6 +48,10 @@ class Repository:
         return result
 
     @staticmethod
+    def cancellation_scope(key: str) -> tuple[str, ...]:
+        return ("command", key)
+
+    @staticmethod
     def event(db: dict, key: str, kind: str) -> None:
         row = db["commands"][key]
         row["version"] += 1
@@ -102,11 +106,25 @@ class Lifecycle:
         return (row["state"] == "executing" and row["worker"] == worker
                 and row["generation"] == generation and row["lease"] > self.repo.now)
 
+    @staticmethod
+    def child_allowed(db: dict, key: str, row: dict) -> bool:
+        """Require a canonical binding and an uncancelled parent for new work."""
+        parent = row["intent"].get("parent")
+        if parent is None:
+            return True
+        owner = db["commands"].get(parent)
+        task = row["intent"].get("task")
+        return bool(owner and isinstance(task, str)
+                    and db.get("bindings", {}).get(identity(parent, task)) == key
+                    and (owner["tenant"], owner["principal"]) == (row["tenant"], row["principal"])
+                    and owner["state"] == "executing" and not owner["cancel"])
+
     def claim(self, key: str, tenant: str, worker: str) -> int | None:
         def apply(db):
             row = db["commands"].get(key)
             if (not row or row["tenant"] != tenant or not worker or row["state"] != "queued"
-                    or row["cancel"] or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now):
+                    or row["cancel"] or not self.child_allowed(db, key, row)
+                    or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now):
                 return None
             row.update(state="executing", worker=worker, generation=row["generation"]+1,
                        lease=self.repo.now+5)
@@ -121,6 +139,7 @@ class Lifecycle:
             row = db["commands"][key]
             eid = identity(key, effect)
             if (not self.active(row, worker, generation) or row["cancel"] or row["acceptance"]
+                    or not self.child_allowed(db, key, row)
                     or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now
                     or effect not in row["intent"]["effects"] or eid in db["effects"]
                     or fingerprint(payload) != fingerprint(row["intent"]["effects"][effect])):
@@ -164,27 +183,50 @@ class Lifecycle:
             return True
         return bool(self.repo.transact(apply, scope=("command", key)))
 
-    def cancel(self, key: str, tenant: str, principal: str, request: str) -> bool:
+    def _stage_cancel(self, db: dict, key: str, request: str) -> None:
+        row = db["commands"][key]
+        row["cancel"] = request
+        if row["state"] == "queued":
+            row["state"] = "cancelled" if row["generation"] == 0 else "reconciliation_required"
+        self.repo.event(db, key, "cancel_requested")
+
+    def cancel(self, key: str, tenant: str, principal: str, request: str,
+               *, fault: bool = False) -> bool:
+        """Commit parent and all admitted child requests together; retain receipts."""
         def apply(db):
-            row = db["commands"][key]
-            if (row["tenant"], row["principal"]) != (tenant, principal) or not request:
+            row = db["commands"].get(key)
+            if not row or (row["tenant"], row["principal"]) != (tenant, principal) or not request:
                 return None
-            if row["cancel"]:
-                return True if row["cancel"] == request else None
-            if row["state"] in {"succeeded", "failed", "cancelled"}:
+            if row["cancel"] and row["cancel"] != request:
                 return None
-            row["cancel"] = request
-            if row["state"] == "queued":
-                row["state"] = "cancelled" if row["generation"] == 0 else "reconciliation_required"
-            self.repo.event(db, key, "cancel_requested")
+            if not row["cancel"] and row["state"] in {"succeeded", "failed", "cancelled"}:
+                return None
+            plan = db.get("plans", {}).get(key)
+            children = []
+            if plan:
+                for task in plan["nodes"]:
+                    child_key = db.get("bindings", {}).get(identity(key, task))
+                    if child_key is None:
+                        continue
+                    child = db["commands"].get(child_key)
+                    if (not child or (child["tenant"], child["principal"]) != (tenant, principal)
+                            or (child["intent"].get("parent"), child["intent"].get("task")) != (key, task)):
+                        return None
+                    children.append((task, child_key, child))
+            if not row["cancel"]:
+                self._stage_cancel(db, key, request)
+            for task, child_key, child in children:
+                if not child["cancel"] and child["state"] not in {"succeeded", "failed", "cancelled"}:
+                    self._stage_cancel(db, child_key, identity(request, task))
             return True
-        return bool(self.repo.transact(apply, scope=("command", key)))
+        return bool(self.repo.transact(apply, fault, scope=self.repo.cancellation_scope(key)))
 
     def finish(self, key: str, worker: str, generation: int, artifact: str, verified: bool) -> bool:
         # Narrow synthetic acceptance/finalization in one transaction. Real proof binding open.
         def apply(db):
             row = db["commands"][key]
-            if not self.active(row, worker, generation) or row["cancel"] or not verified or not artifact:
+            if (not self.active(row, worker, generation) or row["cancel"] or not verified
+                    or not artifact or not self.child_allowed(db, key, row)):
                 return None
             if "workforce_plan" in row["intent"]:
                 plan = db.get("plans", {}).get(key)
