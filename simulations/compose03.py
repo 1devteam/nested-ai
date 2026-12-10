@@ -48,6 +48,17 @@ class Repository:
         return result
 
     @staticmethod
+    def admission_scope(tenant: str, principal: str, token: str) -> tuple[str, ...]:
+        return ("admission", tenant)
+
+    @staticmethod
+    def occurrence_scope(tenant: str, schedule: str, principal: str, oid: str) -> tuple[str, ...]:
+        return ("admission", tenant)
+
+    def coordination_snapshot(self, parent: str) -> dict:
+        return self.snapshot()
+
+    @staticmethod
     def cancellation_scope(key: str) -> tuple[str, ...]:
         return ("command", key)
 
@@ -90,7 +101,7 @@ class Admission:
                grant: Grant, fault: bool = False) -> str | None:
         return self.repo.transact(
             lambda db: self.stage(db, tenant, principal, token, intent, grant), fault,
-            scope=("admission", tenant))
+            scope=self.repo.admission_scope(tenant, principal, token))
 
     def readback(self, key: str, tenant: str, principal: str, allowed: bool) -> dict | None:
         row = self.repo.snapshot()["commands"].get(key)
@@ -311,7 +322,7 @@ class Scheduling:
             db["occurrences"][oid] = {"command": key, "revision": revision,
                 "principal": principal, "digest": fingerprint(intent), "sequence": job["count"]}
             return key
-        result = self.repo.transact(apply,fault,scope=("admission",tenant))
+        result = self.repo.transact(apply,fault,scope=self.repo.occurrence_scope(tenant,schedule,principal,oid))
         return None if lost_ack else result
 
     def project(self, tenant: str, schedule: str, principal: str) -> dict | None:
