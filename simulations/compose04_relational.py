@@ -6,7 +6,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from compose03 import identity
+from compose03 import identity, fingerprint
 from compose03_postgres import connect
 from compose03_relational import RelationalRepository, ORDER, columns, tenant_for
 
@@ -20,13 +20,39 @@ class WorkforceRelationalRepository(RelationalRepository):
     order = ORDER + ("plans", "bindings")
 
     @staticmethod
+    def admission_scope(tenant,principal,token):
+        return ("identity",tenant,principal,token)
+
+    @staticmethod
+    def occurrence_scope(tenant,schedule,principal,oid):
+        # Schedule config/pause still share the tenant lock. Only exact admission
+        # identity overlaps with workforce/direct admission.
+        return ("occurrence",tenant,schedule,principal,oid)
+
+    @staticmethod
+    def lock_identity(conn,tenant,principal,token):
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                     (identity("admission-key",tenant,principal,token),))
+
+    @staticmethod
     def lock_scope(conn, scope):
         if scope and scope[0]=="workforce":
-            if len(scope)!=3 or tenant_for(scope[2])!=scope[1]:
+            if len(scope) not in (3,5) or tenant_for(scope[2])!=scope[1]:
                 raise ValueError("Invalid workforce scope")
-            # Lock ordering: tenant admission, then parent command.
-            RelationalRepository.lock_scope(conn,("admission",scope[1]))
+            # Exact identity before parent. No tenant-wide lock for workforce.
+            if len(scope)==5:
+                WorkforceRelationalRepository.lock_identity(
+                    conn,scope[1],scope[3],identity("workforce-child",scope[2],scope[4]))
             RelationalRepository.lock_scope(conn,("command",scope[2]))
+        elif scope and scope[0]=="identity":
+            if len(scope)!=4:
+                raise ValueError("Invalid identity scope")
+            WorkforceRelationalRepository.lock_identity(conn,*scope[1:])
+        elif scope and scope[0]=="occurrence":
+            if len(scope)!=5:
+                raise ValueError("Invalid occurrence scope")
+            RelationalRepository.lock_scope(conn,("admission",scope[1]))
+            WorkforceRelationalRepository.lock_identity(conn,scope[1],scope[3],scope[4])
         elif scope and scope[0] in {"command","cancel"}:
             if len(scope) not in (2,3) or (scope[0]=="cancel" and len(scope)!=2):
                 raise ValueError("Invalid command scope")
@@ -47,8 +73,14 @@ class WorkforceRelationalRepository(RelationalRepository):
     @staticmethod
     def read_scope(conn, scope):
         if scope[0]=="workforce":
+            binding=identity(scope[1],scope[3],identity("workforce-child",scope[2],scope[4])) if len(scope)==5 else None
+            return WorkforceRelationalRepository.parent_snapshot(conn,scope[2],binding)
+        if scope[0]=="identity":
+            return WorkforceRelationalRepository.parent_snapshot(conn,None,identity(*scope[1:]))
+        if scope[0]=="occurrence":
             return conn.execute("""SELECT compose03_relational.admission_snapshot(%s)
-                || compose03_relational.workforce_snapshot(%s)""",(scope[1],scope[2])).fetchone()[0]
+                || jsonb_build_object('plans','{}'::jsonb,'bindings','{}'::jsonb)""",
+                (scope[1],)).fetchone()[0]
         if scope[0] in {"command","cancel"}:
             receipt=identity(tenant_for(scope[1]),scope[2]) if len(scope)==3 else None
             return conn.execute("""WITH base AS (
@@ -71,6 +103,27 @@ class WorkforceRelationalRepository(RelationalRepository):
         return result
 
     @staticmethod
+    def parent_snapshot(conn,parent,binding=None):
+        """Bounded by one plan and its children, not accumulated tenant history."""
+        return conn.execute("""SELECT compose03_relational.command_snapshot(%s,NULL)
+            || compose03_relational.workforce_snapshot(%s)
+            || jsonb_build_object(
+                'commands',COALESCE((SELECT jsonb_object_agg(c.key,to_jsonb(c)-'key')
+                  FROM compose03_relational.commands c
+                  WHERE c.key=%s OR c.key IN (
+                    SELECT child FROM compose03_relational.bindings WHERE parent=%s)
+                  OR c.key IN (SELECT command FROM compose03_relational.keys WHERE key=%s)),
+                  '{}'::jsonb),
+                'keys',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(command))
+                   FROM compose03_relational.keys WHERE key=%s),'{}'::jsonb))
+            """,(parent,parent,parent,parent,binding,binding)).fetchone()[0]
+
+    def coordination_snapshot(self,parent):
+        with connect() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return self.parent_snapshot(conn,parent)
+
+    @staticmethod
     def read(conn):
         return conn.execute("""SELECT body || jsonb_build_object(
           'plans',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(p)-'key')
@@ -81,6 +134,32 @@ class WorkforceRelationalRepository(RelationalRepository):
 
     @staticmethod
     def validate_delta(scope, before, staged):
+        if scope[0] in {"identity","workforce","occurrence"}:
+            # Exact token lock must cover every newly admitted identity.
+            expected=None
+            if scope[0]=="identity":
+                expected=identity(*scope[1:])
+            elif scope[0]=="workforce" and len(scope)==5:
+                expected=identity(scope[1],scope[3],identity("workforce-child",scope[2],scope[4]))
+            elif scope[0]=="occurrence":
+                expected=identity(scope[1],scope[3],scope[4])
+            new_keys=set(staged["keys"])-set(before["keys"])
+            new_commands=set(staged["commands"])-set(before["commands"])
+            if new_keys-({expected} if expected else set()):
+                raise ValueError("Admission outside exact identity lock")
+            if new_commands!={staged["keys"][k] for k in new_keys}:
+                raise ValueError("New command without exact admission key")
+            if any(key!=identity(scope[1],fingerprint(k))
+                   for k in new_keys for key in (staged["keys"][k],)):
+                raise ValueError("Command identity mismatch")
+            if scope[0]=="workforce":
+                expected_binding=identity(scope[2],scope[4]) if len(scope)==5 else None
+                new_bindings=set(staged["bindings"])-set(before["bindings"])
+                if new_bindings-({expected_binding} if expected_binding else set()):
+                    raise ValueError("Binding outside task scope")
+                if new_commands!={staged["bindings"][k] for k in new_bindings}:
+                    raise ValueError("Workforce admission and binding must agree")
+            return
         if scope[0]!="cancel":
             return
         parent=scope[1]
@@ -123,7 +202,27 @@ class WorkforceRelationalRepository(RelationalRepository):
             if table=="bindings" and tenant_for(value)!=scope[1]:
                 raise ValueError("Child tenant mismatch")
             return
-        mapped=("admission",scope[1]) if scope[0]=="workforce" else scope
+        if scope[0] in {"workforce","identity","occurrence"}:
+            if table=="events":
+                expected=None
+                if scope[0]=="identity":
+                    expected=identity(*scope[1:])
+                elif scope[0]=="workforce" and len(scope)==5:
+                    expected=identity(scope[1],scope[3],identity("workforce-child",scope[2],scope[4]))
+                elif scope[0]=="occurrence":
+                    expected=identity(scope[1],scope[3],scope[4])
+                if not expected or value["command"]!=identity(scope[1],fingerprint(expected)) or value["kind"]!="admitted":
+                    raise ValueError("Admission event outside exact identity")
+            if table in {"schedules","occurrences"} and scope[0]!="occurrence":
+                raise ValueError("Schedule write outside occurrence scope")
+            if scope[0]=="occurrence":
+                if table=="schedules" and key!=identity(scope[1],scope[2]):
+                    raise ValueError("Schedule outside occurrence scope")
+                if table=="occurrences" and key!=scope[4]:
+                    raise ValueError("Occurrence outside exact scope")
+            mapped=("admission",scope[1])
+        else:
+            mapped=scope
         RelationalRepository.validate_write(mapped,table,key,value,existing)
 
     @staticmethod

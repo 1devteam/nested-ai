@@ -122,7 +122,7 @@ class Workforce:
 
     def proposal(self, parent: str, task: str) -> dict | None:
         """Return a proposal for existing governance, not an authorization."""
-        return self._intent(self.repo.snapshot(), parent, task)
+        return self._intent(self.repo.coordination_snapshot(parent), parent, task)
 
     def dispatch(self, parent: str, task: str, tenant: str, principal: str,
                  grant: Grant, *, fault: bool = False, lost_ack: bool = False) -> str | None:
@@ -147,19 +147,20 @@ class Workforce:
             if child is not None:
                 db["bindings"][binding] = child
             return child
-        result = self.repo.transact(stage, fault, scope=("workforce", tenant, parent))
+        result = self.repo.transact(stage, fault,
+                                    scope=("workforce", tenant, parent, principal, task))
         return None if lost_ack else result
 
     def cancellation(self, parent: str, tenant: str, principal: str, request: str,
                      *, fault: bool = False) -> bool:
         """Delegate all mutations to the canonical lifecycle transaction."""
-        plan = self.repo.snapshot()["plans"].get(parent)
+        plan = self.repo.coordination_snapshot(parent)["plans"].get(parent)
         if not plan or (plan["tenant"], plan["principal"]) != (tenant, principal):
             return False
         return Lifecycle(self.repo).cancel(parent, tenant, principal, request, fault=fault)
 
     def project(self, parent: str, tenant: str, principal: str) -> dict | None:
-        db = self.repo.snapshot()
+        db = self.repo.coordination_snapshot(parent)
         plan = db["plans"].get(parent)
         if not plan or (plan["tenant"], plan["principal"]) != (tenant, principal):
             return None
@@ -178,7 +179,7 @@ class Workforce:
         view = self.project(parent, tenant, principal)
         if not view or not view["all_accepted"]:
             return False
-        db = self.repo.snapshot()
+        db = self.repo.coordination_snapshot(parent)
         evidence = {task: db["commands"][child["command"]]["terminal_receipt"]
                     for task, child in view["children"].items()}
         return Lifecycle(self.repo).finish(parent, worker, generation,
