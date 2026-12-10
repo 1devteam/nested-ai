@@ -1,0 +1,60 @@
+[
+  {
+    "id": "B01",
+    "kind": "scheduler",
+    "description": "executor returns REJECTED",
+    "inputs": {
+      "outcome": "REJECTED"
+    },
+    "expected": "failed",
+    "basis": "T05 reproduced"
+  },
+  {
+    "id": "B02",
+    "kind": "scheduler",
+    "description": "executor returns ERROR",
+    "inputs": {
+      "outcome": "ERROR"
+    },
+    "expected": "failed",
+    "basis": "T05 reproduced"
+  },
+  {
+    "id": "B03",
+    "kind": "scheduler",
+    "description": "executor returns FAILED",
+    "inputs": {
+      "outcome": "FAILED"
+    },
+    "expected": "failed",
+    "basis": "T05 reproduced"
+  },
+  {
+    "id": "B04",
+    "kind": "scheduler",
+    "description": "executor returns SUCCESS",
+    "inputs": {
+      "outcome": "SUCCESS"
+    },
+    "expected": "success",
+    "basis": "T05 positive control"
+  },
+  {
+    "id": "B05",
+    "kind": "scheduler",
+    "description": "executor returns no result",
+    "inputs": {
+      "outcome": null
+    },
+    "expected": "failed",
+    "basis": "EX05; missing result default COMPLETED"
+  },
+  {
+    "id": "B06",
+    "kind": "scheduler_identity",
+    "description": "scheduled fire has no corresponding mission row created in trigger",
+    "inputs": {},
+    "expected": "durable_identity_before_dispatch",
+    "basis": "N06; trigger source only"
+  }
+]

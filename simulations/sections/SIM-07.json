@@ -1,0 +1,36 @@
+[
+  {
+    "id": "E02",
+    "kind": "swarm",
+    "description": "one branch raises, another returns output",
+    "inputs": {
+      "branches": [
+        null,
+        "output"
+      ]
+    },
+    "expected": "non_success",
+    "basis": "EX03; gather(return_exceptions=True), success unconditionally"
+  },
+  {
+    "id": "E03",
+    "kind": "swarm",
+    "description": "all branches raise",
+    "inputs": {
+      "branches": [
+        null,
+        null
+      ]
+    },
+    "expected": "non_success",
+    "basis": "EX03; same mechanism"
+  },
+  {
+    "id": "E04",
+    "kind": "event",
+    "description": "event append fails after successful work",
+    "inputs": {},
+    "expected": "explicit_missing_durable_evidence",
+    "basis": "C04; append errors logged nonfatal"
+  }
+]

@@ -1,0 +1,33 @@
+name: SIM-03 design reproduction
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/design/sim03*'
+      - 'simulations/shared/**'
+      - 'docs/development/evidence/s0/sim03*'
+      - '.github/workflows/sim03-design-reproduction.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          node simulations/design/sim03.mjs > evidence/sim03-receipt.json
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import assert from 'node:assert/strict'; import {validateReceipt} from './simulations/shared/validate-receipt.mjs'; const result=validateReceipt(JSON.parse(readFileSync('evidence/sim03-receipt.json','utf8'))); assert.deepEqual(result,JSON.parse(readFileSync('docs/development/evidence/s0/sim03-receipt.json','utf8'))); console.log(JSON.stringify(result.scores));"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim03-design-receipt
+          path: evidence/
