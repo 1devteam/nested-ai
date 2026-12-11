@@ -1,0 +1,32 @@
+name: COMPOSE-05 connected saga mock
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/**'
+      - '.github/workflows/compose05-mock.yml'
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/revision.txt
+          cd simulations
+          python -m unittest -v test_compose05 test_compose04 test_compose03 test_composition_helper 2>&1 | tee ../evidence/mock.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose05-mock
+          path: evidence/
