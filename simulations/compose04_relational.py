@@ -141,6 +141,7 @@ class WorkforceRelationalRepository(RelationalRepository):
             WHERE key=%s AND tenant=%s AND principal=%s
         ), family AS (
             SELECT key FROM source_row
+            UNION SELECT b.child FROM compose03_relational.bindings b JOIN source_row s ON b.parent=s.key
             UNION SELECT b.parent FROM compose03_relational.bindings b JOIN source_row s ON b.child=s.key
             UNION SELECT sibling.child FROM compose03_relational.bindings b
                 JOIN source_row s ON b.child=s.key

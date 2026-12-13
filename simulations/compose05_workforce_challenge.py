@@ -86,17 +86,26 @@ class Cases(unittest.TestCase):
         for task in ("a","b","c","d"):
             self.forward(task)
         self.assertIsNone(self.propose("d"))
+        self.assertEqual("forward_not_stopped",self.saga.workforce_aggregate(self.parent,"t","p")["status"])
         self.stop()
         original=self.repo.snapshot()
+        self.assertEqual("compensation_pending",self.saga.workforce_aggregate(self.parent,"t","p")["status"])
+        self.assertEqual("compensation_pending",self.saga.aggregate(self.children["d"],"t","p")["status"])
         for task in ("a","b","c"):
             self.assertIsNone(self.propose(task))
         self.undo("d")
+        self.assertEqual("resolved",self.saga.aggregate(self.children["d"],"t","p")["status"])
+        self.assertEqual("compensation_pending",self.saga.workforce_aggregate(self.parent,"t","p")["status"])
         with ThreadPoolExecutor(max_workers=2) as pool:
             keys=list(pool.map(self.undo,("b","c")))
         self.assertEqual(2,len(set(keys)))
         self.assertEqual({"b","c","d"},set(self.propose("a")["compensation_of"]["workforce_resolution"]["dependents"]))
         self.undo("a")
         after=self.repo.snapshot()
+        view=Saga(WorkforceRelationalRepository()).workforce_aggregate(self.parent,"t","p")
+        self.assertEqual("resolved",view["status"])
+        self.assertTrue(all(c["status"]=="resolved" for c in view["children"].values()))
+        self.assertEqual(after,self.repo.snapshot())
         self.assertEqual(original["plans"],after["plans"])
         self.assertEqual(original["bindings"],after["bindings"])
         for key in [self.parent,*self.children.values()]:
@@ -110,16 +119,22 @@ class Cases(unittest.TestCase):
         self.stop()
         for task in self.children:
             self.assertIsNone(self.propose(task))
+        self.assertEqual("reconciliation_required",self.saga.workforce_aggregate(self.parent,"t","p")["status"])
 
     def test_unadmitted_descendants(self):
         self.forward("a")
         self.stop()
         self.undo("a")
+        view=self.saga.workforce_aggregate(self.parent,"t","p")
+        self.assertEqual("resolved",view["status"])
+        self.assertEqual("unadmitted",view["children"]["d"]["status"])
 
     def test_owner_and_rollback(self):
         self.forward("a")
         self.stop()
         source=self.children["a"]
+        self.assertIsNone(self.saga.workforce_aggregate(self.parent,"other","p"))
+        self.assertIsNone(self.saga.workforce_aggregate(self.parent,"t","other"))
         self.assertIsNone(self.saga.proposal(source,"create","other","p",100))
         self.assertIsNone(self.saga.proposal(source,"create","t","other",100))
         intent=self.propose("a")
