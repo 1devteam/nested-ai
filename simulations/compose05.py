@@ -125,22 +125,49 @@ class Saga:
         return sorted(seen)
 
     @staticmethod
-    def _workforce_witness(db, source, row):
-        """Reuse the immutable parent plan; absent binding is not inferred success."""
+    def _stopped(row):
+        return row["state"] in {"failed", "cancelled", "reconciliation_required"}
+
+    @staticmethod
+    def _parent_context(db, source, row):
+        """Validate ownership and binding independently of compensation readiness."""
         parent = row["intent"].get("parent")
-        if parent is None:
-            return {}
         task = row["intent"].get("task")
         owner = db["commands"].get(parent)
         plan = db.get("plans", {}).get(parent)
-        if (not owner or not plan or owner["state"] not in {"failed","cancelled","reconciliation_required"}
-                or not owner["cancel"] and owner["state"] == "reconciliation_required"
+        if (not owner or not plan
                 or (owner["tenant"],owner["principal"]) != (row["tenant"],row["principal"])
                 or (plan["tenant"],plan["principal"]) != (row["tenant"],row["principal"])
                 or owner["intent"].get("workforce_plan") != fingerprint(plan["nodes"])
                 or task not in plan["nodes"]
                 or db.get("bindings", {}).get(identity(parent,task)) != source):
             return None
+        return owner, plan
+
+    @staticmethod
+    def _forward_stopped(db, source, row):
+        """Shared eligibility predicate, not a grant or a lifecycle transition."""
+        if row["intent"].get("parent") is None:
+            return Saga._stopped(row)
+        context = Saga._parent_context(db, source, row)
+        if context is None:
+            return False
+        owner, _ = context
+        return (Saga._stopped(owner)
+                and (owner["state"] != "reconciliation_required" or bool(owner["cancel"]))
+                and (Saga._stopped(row) or row["state"] == "succeeded"))
+
+    @staticmethod
+    def _workforce_witness(db, source, row):
+        """Reuse the immutable parent plan; absent binding is not inferred success."""
+        parent = row["intent"].get("parent")
+        if parent is None:
+            return {}
+        context = Saga._parent_context(db, source, row)
+        if context is None or not Saga._forward_stopped(db, source, row):
+            return None
+        _, plan = context
+        task = row["intent"]["task"]
         graph = {key: node["deps"] for key,node in plan["nodes"].items()}
         witness = {"parent":parent,"plan":fingerprint(plan["nodes"]),"dependents":{}}
         for dependent in Saga._descendants(graph,task):
@@ -183,10 +210,7 @@ class Saga:
             return None
         # Only after the forward operation has stopped. No speculative undo
         # of an executing command or of an unknown provider outcome.
-        allowed = {"failed", "cancelled", "reconciliation_required"}
-        if row["intent"].get("parent") is not None:
-            allowed.add("succeeded")
-        if row["state"] not in allowed:
+        if not Saga._forward_stopped(db, source, row):
             return None
         workforce = Saga._workforce_witness(db,source,row)
         if workforce is None:
@@ -239,17 +263,32 @@ class Saga:
         return self.repo.transact(stage, fault,
             scope=self.repo.compensation_scope(source, effect, tenant, principal))
 
-    def aggregate(self, source: str, tenant: str, principal: str) -> dict | None:
-        """One consistent source-scoped projection; never a lifecycle transition."""
-        db = self.repo.compensation_snapshot(source, "", tenant, principal)
-        row = db["commands"].get(source)
-        if not row or (row["tenant"], row["principal"]) != (tenant, principal):
-            return None
-        graph = self.dependencies(row["intent"])
+    @staticmethod
+    def _observe(db, source, effect, row):
+        """One proof interpretation for individual and aggregate readback."""
+        graph = Saga.dependencies(row["intent"])
+        if graph is None or effect not in graph:
+            return "reconciliation_required"
+        status = Saga._resolved(db, source, effect, row)
+        if status in {"compensated", "compensation_pending"}:
+            key = db["keys"].get(identity(row["tenant"], row["principal"],
+                                         identity("saga-compensation", source, effect)))
+            child = db["commands"][key]
+            expected = Saga._proposal(db, source, effect, row["tenant"], row["principal"],
+                                      child["intent"]["deadline"])
+            if expected is None or fingerprint(expected) != child["intent_digest"]:
+                return "reconciliation_required"
+        return status
+
+    @staticmethod
+    def _aggregate(db, source, row):
+        graph = Saga.dependencies(row["intent"])
         if graph is None:
             return {"status": "reconciliation_required", "effects": {}}
-        effects = {key: self._resolved(db, source, key, row) for key in sorted(graph)}
-        if row["state"] not in {"failed", "cancelled", "reconciliation_required"}:
+        effects = {key: Saga._observe(db, source, key, row) for key in sorted(graph)}
+        if row["intent"].get("parent") is not None and Saga._parent_context(db,source,row) is None:
+            status = "reconciliation_required"
+        elif not Saga._forward_stopped(db,source,row):
             status = "forward_not_stopped"
         elif any(v == "reconciliation_required" for v in effects.values()):
             status = "reconciliation_required"
@@ -259,34 +298,51 @@ class Saga:
             status = "compensation_pending"
         return {"status": status, "effects": effects}
 
+    def aggregate(self, source: str, tenant: str, principal: str) -> dict | None:
+        """One consistent source-scoped projection; never a lifecycle transition."""
+        db = self.repo.compensation_snapshot(source, "", tenant, principal)
+        row = db["commands"].get(source)
+        if not row or (row["tenant"], row["principal"]) != (tenant, principal):
+            return None
+        return self._aggregate(db,source,row)
+
+    def workforce_aggregate(self, parent: str, tenant: str, principal: str) -> dict | None:
+        """Derive parent and child resolution from one consistent family snapshot."""
+        db = self.repo.compensation_snapshot(parent, "", tenant, principal)
+        row = db["commands"].get(parent)
+        plan = db.get("plans", {}).get(parent)
+        if (not row or not plan or (row["tenant"],row["principal"]) != (tenant,principal)
+                or (plan["tenant"],plan["principal"]) != (tenant,principal)
+                or row["intent"].get("workforce_plan") != fingerprint(plan["nodes"])):
+            return None
+        own = self._aggregate(db,parent,row)
+        stopped = self._stopped(row) and (row["state"] != "reconciliation_required" or bool(row["cancel"]))
+        children = {}
+        for task in sorted(plan["nodes"]):
+            key = db["bindings"].get(identity(parent,task))
+            child = db["commands"].get(key)
+            if key is None:
+                children[task] = {"command":None,"status":"unadmitted","effects":{}}
+            elif (not child or (child["tenant"],child["principal"]) != (tenant,principal)
+                    or (child["intent"].get("parent"),child["intent"].get("task")) != (parent,task)):
+                children[task] = {"command":key,"status":"reconciliation_required","effects":{}}
+            else:
+                children[task] = {"command":key,**self._aggregate(db,key,child)}
+        statuses = {own["status"],*(c["status"] for c in children.values())}
+        if not stopped:
+            status = "forward_not_stopped"
+        elif "reconciliation_required" in statuses:
+            status = "reconciliation_required"
+        elif statuses <= {"resolved","unadmitted"}:
+            status = "resolved"
+        else:
+            status = "compensation_pending"
+        return {"status":status,"parent":own,"children":children}
+
     def observe(self, source: str, effect: str, tenant: str, principal: str) -> str:
         """Derive outcome from canonical evidence, never alter source history."""
         db = self.repo.compensation_snapshot(source, effect, tenant, principal)
         row = db["commands"].get(source)
         if not row or (row["tenant"], row["principal"]) != (tenant, principal):
             return "unavailable"
-        original = db["effects"].get(identity(source, effect))
-        if not original:
-            return "not_started"
-        if original["outcome"] == "intent":
-            return "reconciliation_required"
-        if original["outcome"] == "NO_EFFECT":
-            return "no_effect"
-        key = db["keys"].get(identity(tenant, principal, identity("saga-compensation", source, effect)))
-        child = db["commands"].get(key)
-        if not child:
-            return "compensation_required"
-        expected = self._proposal(db, source, effect, tenant, principal, child["intent"]["deadline"])
-        if expected is None or fingerprint(expected) != child["intent_digest"]:
-            return "reconciliation_required"
-        if child["state"] == "succeeded" and child["acceptance"] and (
-                child["terminal_receipt"] == fingerprint([key, child["acceptance"]])):
-            proof = db["effects"].get(identity(key, "compensate"))
-            receipts = [r for r in db["receipts"].values()
-                        if r["command"] == key and r["effect"] == "compensate"
-                        and r["outcome"] == "SUCCESS" and proof
-                        and r["generation"] == proof["generation"]]
-            if proof and proof["outcome"] == "SUCCESS" and len(receipts) == 1:
-                return "compensated"
-        return "reconciliation_required" if child["state"] in {
-            "failed", "cancelled", "reconciliation_required", "succeeded"} else "compensation_pending"
+        return self._observe(db,source,effect,row)
