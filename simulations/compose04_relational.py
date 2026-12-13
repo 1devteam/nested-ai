@@ -134,31 +134,40 @@ class WorkforceRelationalRepository(RelationalRepository):
 
     @staticmethod
     def saga_snapshot(conn,tenant,principal,source,effect):
-        # Read only the source and deterministic compensation identities for
-        # its declared effect inventory. One statement, not tenant history.
-        return conn.execute("""WITH original AS (
+        # One statement over the source's immutable workforce scope, or
+        # the standalone source. No new saga graph or tenant-wide snapshot.
+        return conn.execute("""WITH source_row AS (
             SELECT key,intent FROM compose03_relational.commands
             WHERE key=%s AND tenant=%s AND principal=%s
+        ), family AS (
+            SELECT key FROM source_row
+            UNION SELECT b.parent FROM compose03_relational.bindings b JOIN source_row s ON b.child=s.key
+            UNION SELECT sibling.child FROM compose03_relational.bindings b
+                JOIN source_row s ON b.child=s.key
+                JOIN compose03_relational.bindings sibling ON sibling.parent=b.parent
         ), target AS (
-            SELECT k.key,k.command FROM original o
+            SELECT k.key,k.command FROM family f
             JOIN compose03_relational.commands c ON c.tenant=%s AND c.principal=%s
-              AND c.intent->'compensation_of'->>'source'=o.key
+              AND c.intent->'compensation_of'->>'source'=f.key
             JOIN compose03_relational.keys k ON k.command=c.key
         ) SELECT compose03_relational.command_snapshot(%s,NULL) ||
             jsonb_build_object(
             'commands',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(c)-'key')
-                FROM compose03_relational.commands c WHERE key IN (SELECT key FROM original)
+                FROM compose03_relational.commands c WHERE key IN (SELECT key FROM family)
                 OR key IN (SELECT command FROM target)),'{}'::jsonb),
             'keys',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(command))
                 FROM target),'{}'::jsonb),
             'effects',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(e)-'key'-'tenant_id')
-                FROM compose03_relational.effects e WHERE command IN (SELECT key FROM original)
+                FROM compose03_relational.effects e WHERE command IN (SELECT key FROM family)
                 OR command IN (SELECT command FROM target)),'{}'::jsonb),
             'receipts',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(r)-'key'-'tenant_id'-'receipt_id')
-                FROM compose03_relational.receipts r WHERE command IN (SELECT key FROM original)
+                FROM compose03_relational.receipts r WHERE command IN (SELECT key FROM family)
                 OR command IN (SELECT command FROM target)),'{}'::jsonb),
-            'plans','{}'::jsonb,'bindings','{}'::jsonb)""",
-            (source,tenant,principal,tenant,principal,source)).fetchone()[0]
+            'plans',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(p)-'key')
+                FROM compose03_relational.plans p WHERE key IN (SELECT key FROM family)),'{}'::jsonb),
+            'bindings',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(child))
+                FROM compose03_relational.bindings WHERE parent IN (SELECT key FROM family)),'{}'::jsonb)
+            )""",(source,tenant,principal,tenant,principal,source)).fetchone()[0]
 
     def compensation_snapshot(self,source,effect,tenant,principal):
         with connect() as conn:

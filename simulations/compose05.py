@@ -125,6 +125,56 @@ class Saga:
         return sorted(seen)
 
     @staticmethod
+    def _workforce_witness(db, source, row):
+        """Reuse the immutable parent plan; absent binding is not inferred success."""
+        parent = row["intent"].get("parent")
+        if parent is None:
+            return {}
+        task = row["intent"].get("task")
+        owner = db["commands"].get(parent)
+        plan = db.get("plans", {}).get(parent)
+        if (not owner or not plan or owner["state"] not in {"failed","cancelled","reconciliation_required"}
+                or not owner["cancel"] and owner["state"] == "reconciliation_required"
+                or (owner["tenant"],owner["principal"]) != (row["tenant"],row["principal"])
+                or (plan["tenant"],plan["principal"]) != (row["tenant"],row["principal"])
+                or owner["intent"].get("workforce_plan") != fingerprint(plan["nodes"])
+                or task not in plan["nodes"]
+                or db.get("bindings", {}).get(identity(parent,task)) != source):
+            return None
+        graph = {key: node["deps"] for key,node in plan["nodes"].items()}
+        witness = {"parent":parent,"plan":fingerprint(plan["nodes"]),"dependents":{}}
+        for dependent in Saga._descendants(graph,task):
+            key = db["bindings"].get(identity(parent,dependent))
+            if key is None:
+                witness["dependents"][dependent] = {"state":"unadmitted"}
+                continue
+            child = db["commands"].get(key)
+            if (not child or (child["tenant"],child["principal"]) != (row["tenant"],row["principal"])
+                    or (child["intent"].get("parent"),child["intent"].get("task")) != (parent,dependent)
+                    or child["state"] not in {"succeeded","failed","cancelled","reconciliation_required"}
+                    or child["state"] == "reconciliation_required" and not child["cancel"]):
+                return None
+            effects = Saga.dependencies(child["intent"])
+            if effects is None:
+                return None
+            proofs = {}
+            for name in sorted(effects):
+                status = Saga._resolved(db,key,name,child)
+                if status == "compensated":
+                    undo = db["keys"][identity(row["tenant"],row["principal"],
+                        identity("saga-compensation",key,name))]
+                    proofs[name] = {"command":undo,"receipt":db["commands"][undo]["terminal_receipt"]}
+                elif status == "no_effect":
+                    rid, receipt = Saga._receipt(db,key,name,"NO_EFFECT")
+                    proofs[name] = {"receipt":rid,"digest":fingerprint(receipt)}
+                elif status == "not_started":
+                    proofs[name] = {"state":"not_started"}
+                else:
+                    return None
+            witness["dependents"][dependent] = {"command":key,"effects":proofs}
+        return witness
+
+    @staticmethod
     def _proposal(db: dict, source: str, effect: str, tenant: str,
                   principal: str, deadline: int) -> dict | None:
         row = db["commands"].get(source)
@@ -133,7 +183,13 @@ class Saga:
             return None
         # Only after the forward operation has stopped. No speculative undo
         # of an executing command or of an unknown provider outcome.
-        if row["state"] not in {"failed", "cancelled", "reconciliation_required"}:
+        allowed = {"failed", "cancelled", "reconciliation_required"}
+        if row["intent"].get("parent") is not None:
+            allowed.add("succeeded")
+        if row["state"] not in allowed:
+            return None
+        workforce = Saga._workforce_witness(db,source,row)
+        if workforce is None:
             return None
         graph = Saga.dependencies(row["intent"])
         if graph is None or effect not in graph:
@@ -160,6 +216,8 @@ class Saga:
                 resolved[dependent] = {"state": "not_started"}
         if "effect_dependencies" in row["intent"]:
             payload["resolved_dependents"] = resolved
+        if workforce:
+            payload["workforce_resolution"] = workforce
         return {"paid": False, "deadline": deadline, "effects": {"compensate": payload},
                 "compensation_of": payload}
 
