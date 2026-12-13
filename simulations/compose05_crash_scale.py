@@ -161,6 +161,24 @@ def run(output):
             undo_receipts = [r for r in evidence["receipts"].values() if r["command"] == replay]
             check(phase + ":receipt_count", int(phase in {"committed_receipt", "committed_finish"}),
                   len(undo_receipts))
+            if phase == "committed_receipt":
+                # The first process is dead. A replacement must reuse the
+                # definitive receipt, not repeat the external effect.
+                check(phase + ":replacement_generation", 2,
+                      fresh_life.claim(replay, "crash", "replacement"))
+                check(phase + ":stale_finish", False,
+                      fresh_life.finish(replay, "undo", 1, "artifact", True))
+                check(phase + ":duplicate_effect", False, fresh_life.effect(
+                    replay, "replacement", 2, "compensate", intent["effects"]["compensate"]))
+                check(phase + ":rewrite_receipt", False, fresh_life.receipt(
+                    replay, "replacement", 2, "compensate", "undo-" + source, "SUCCESS", "proof"))
+                check(phase + ":replacement_finish", True,
+                      fresh_life.finish(replay, "replacement", 2, "artifact", True))
+                check(phase + ":resolved_after_replacement", "compensated",
+                      Saga(WorkforceRelationalRepository()).observe(source, "a", "crash", "p"))
+                final = reopened.snapshot()
+                check(phase + ":effects_immutable", evidence["effects"], final["effects"])
+                check(phase + ":receipts_immutable", evidence["receipts"], final["receipts"])
 
         # Matched topology sizes, fixed logical clock, actual client round trips.
         # Wide fan-out permits parallel leaf compensation, then root reversal.
@@ -205,7 +223,7 @@ def run(output):
                 "Actual client SIGKILL, not database server failure.",
                 "Synthetic provider evidence and logical clock; no external effect.",
                 "Single fan-out topology and one repetition per phase; no capacity claim.",
-                "Committed receipt recovery retains evidence; terminal continuation still requires qualification.",
+                "Committed receipt recovery includes replacement-worker continuation; synthetic verification remains bounded.",
                 "Cross-command saga ordering and independent artifact verification outstanding."]})
         return 0
     except Exception as exc:
