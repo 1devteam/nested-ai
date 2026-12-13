@@ -98,6 +98,10 @@ class Admission:
                 return None
             if Saga._proposal(db, parts[1], parts[2], tenant, principal, intent.get("deadline")) != intent:
                 return None
+        if "effect_dependencies" in intent:
+            from compose05 import Saga
+            if Saga.dependencies(intent) is None:
+                return None
         digest = fingerprint(intent)
         if (not all((tenant, principal, token)) or grant.tenant != tenant
                 or grant.principal != principal or grant.intent_digest != digest
@@ -177,6 +181,12 @@ class Lifecycle:
                     or effect not in row["intent"]["effects"] or eid in db["effects"]
                     or fingerprint(payload) != fingerprint(row["intent"]["effects"][effect])):
                 return None
+            if "effect_dependencies" in row["intent"]:
+                from compose05 import Saga
+                graph = Saga.dependencies(row["intent"])
+                if graph is None or any(db["effects"].get(identity(key, dep), {}).get("outcome") != "SUCCESS"
+                                        for dep in graph[effect]):
+                    return None
             db["effects"][eid] = {"command": key, "effect": effect, "generation": generation,
                                   "digest": fingerprint(payload), "outcome": "intent"}
             self.repo.event(db, key, "effect_intent")
