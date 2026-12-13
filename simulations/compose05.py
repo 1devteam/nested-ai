@@ -5,6 +5,8 @@ command state. Compensation is a new authorized command, not an undo of truth.
 """
 from __future__ import annotations
 
+from collections import deque
+
 from compose03 import Admission, Grant, Repository, fingerprint, identity
 
 
@@ -28,6 +30,101 @@ class Saga:
         return "reconciliation_required"
 
     @staticmethod
+    def dependencies(intent: dict) -> dict | None:
+        """Validate an immutable forward effect DAG; legacy single effects are independent."""
+        effects = intent.get("effects")
+        if not isinstance(effects, dict) or any(not isinstance(k, str) or not k for k in effects):
+            return None
+        graph = intent.get("effect_dependencies")
+        if graph is None:
+            return {key: [] for key in effects} if len(effects) <= 1 else None
+        if not isinstance(graph, dict) or set(graph) != set(effects) or len(graph) > 256:
+            return None
+        children = {key: [] for key in graph}
+        degree = {}
+        for key, deps in graph.items():
+            if (not isinstance(deps, list) or any(not isinstance(d, str) for d in deps)
+                    or len(set(deps)) != len(deps) or any(d not in graph or d == key for d in deps)):
+                return None
+            degree[key] = len(deps)
+            for dep in deps:
+                children[dep].append(key)
+        queue = deque(key for key in graph if degree[key] == 0)
+        visited = 0
+        while queue:
+            key = queue.popleft()
+            visited += 1
+            for child in children[key]:
+                degree[child] -= 1
+                if degree[child] == 0:
+                    queue.append(child)
+        return graph if visited == len(graph) else None
+
+    @staticmethod
+    def _receipt(db, source, effect, outcome):
+        record = db["effects"].get(identity(source, effect))
+        if not record or record["outcome"] != outcome:
+            return None
+        matches = [(key, value) for key, value in db["receipts"].items()
+                   if value["command"] == source and value["effect"] == effect
+                   and value["outcome"] == outcome and value["generation"] == record["generation"]]
+        return matches[0] if len(matches) == 1 else None
+
+    @staticmethod
+    def _base_payload(db, source, effect, row):
+        proof = Saga._receipt(db, source, effect, "SUCCESS")
+        inventory = row["intent"].get("compensations", {})
+        if not proof or not isinstance(inventory, dict) or effect not in inventory:
+            return None
+        rid, receipt = proof
+        return {"source": source, "effect": effect, "receipt": rid,
+                "receipt_digest": fingerprint(receipt), "operation": inventory[effect]}
+
+    @staticmethod
+    def _resolved(db, source, effect, row):
+        """Terminal evidence is monotonic; no reliance on a mutable saga status."""
+        record = db["effects"].get(identity(source, effect))
+        if not record:
+            return "not_started"
+        if Saga._receipt(db, source, effect, "NO_EFFECT"):
+            return "no_effect"
+        base = Saga._base_payload(db, source, effect, row)
+        if base is None:
+            return "reconciliation_required"
+        key = db["keys"].get(identity(row["tenant"], row["principal"],
+                                     identity("saga-compensation", source, effect)))
+        child = db["commands"].get(key)
+        if child is None:
+            return "compensation_required"
+        intent = child["intent"]
+        payload = intent.get("compensation_of")
+        if (not isinstance(payload, dict) or any(payload.get(k) != v for k, v in base.items())
+                or intent.get("effects") != {"compensate": payload}
+                or fingerprint(intent) != child["intent_digest"]
+                or (child["tenant"], child["principal"]) != (row["tenant"], row["principal"])):
+            return "reconciliation_required"
+        if (child["state"] == "succeeded" and child["acceptance"]
+                and child["terminal_receipt"] == fingerprint([key, child["acceptance"]])
+                and Saga._receipt(db, key, "compensate", "SUCCESS")):
+            return "compensated"
+        return ("compensation_pending" if child["state"] in {"queued", "executing"}
+                else "reconciliation_required")
+
+    @staticmethod
+    def _descendants(graph, effect):
+        children = {key: [] for key in graph}
+        for key, deps in graph.items():
+            for dep in deps:
+                children[dep].append(key)
+        seen, stack = set(), list(children[effect])
+        while stack:
+            node = stack.pop()
+            if node not in seen:
+                seen.add(node)
+                stack.extend(children[node])
+        return sorted(seen)
+
+    @staticmethod
     def _proposal(db: dict, source: str, effect: str, tenant: str,
                   principal: str, deadline: int) -> dict | None:
         row = db["commands"].get(source)
@@ -38,22 +135,31 @@ class Saga:
         # of an executing command or of an unknown provider outcome.
         if row["state"] not in {"failed", "cancelled", "reconciliation_required"}:
             return None
-        record = db["effects"].get(identity(source, effect))
-        if not record or record["outcome"] != "SUCCESS":
+        graph = Saga.dependencies(row["intent"])
+        if graph is None or effect not in graph:
             return None
-        receipts = [(key, value) for key, value in db["receipts"].items()
-                    if value["command"] == source and value["effect"] == effect
-                    and value["outcome"] == "SUCCESS"
-                    and value["generation"] == record["generation"]]
-        if len(receipts) != 1:
+        payload = Saga._base_payload(db, source, effect, row)
+        if payload is None:
             return None
-        rid, receipt = receipts[0]
-        # Explicit immutable compensation inventory authorized in original intent.
-        inventory = row["intent"].get("compensations", {})
-        if not isinstance(inventory, dict) or effect not in inventory:
-            return None
-        payload = {"source": source, "effect": effect, "receipt": rid,
-                   "receipt_digest": fingerprint(receipt), "operation": inventory[effect]}
+        # Every transitive dependent must be definitively absent, no-effect,
+        # or compensated. Bind the witness into the new grant.
+        resolved = {}
+        for dependent in Saga._descendants(graph, effect):
+            status = Saga._resolved(db, source, dependent, row)
+            if status not in {"not_started", "no_effect", "compensated"}:
+                return None
+            if status == "compensated":
+                key = db["keys"][identity(tenant, principal,
+                                          identity("saga-compensation", source, dependent))]
+                resolved[dependent] = {"command": key,
+                    "receipt": db["commands"][key]["terminal_receipt"]}
+            elif status == "no_effect":
+                rid, receipt = Saga._receipt(db, source, dependent, "NO_EFFECT")
+                resolved[dependent] = {"receipt": rid, "digest": fingerprint(receipt)}
+            else:
+                resolved[dependent] = {"state": "not_started"}
+        if "effect_dependencies" in row["intent"]:
+            payload["resolved_dependents"] = resolved
         return {"paid": False, "deadline": deadline, "effects": {"compensate": payload},
                 "compensation_of": payload}
 
@@ -74,6 +180,26 @@ class Saga:
             return self.admission.stage(db, tenant, principal, token, intent, grant, compensation=True)
         return self.repo.transact(stage, fault,
             scope=self.repo.compensation_scope(source, effect, tenant, principal))
+
+    def aggregate(self, source: str, tenant: str, principal: str) -> dict | None:
+        """One consistent source-scoped projection; never a lifecycle transition."""
+        db = self.repo.compensation_snapshot(source, "", tenant, principal)
+        row = db["commands"].get(source)
+        if not row or (row["tenant"], row["principal"]) != (tenant, principal):
+            return None
+        graph = self.dependencies(row["intent"])
+        if graph is None:
+            return {"status": "reconciliation_required", "effects": {}}
+        effects = {key: self._resolved(db, source, key, row) for key in sorted(graph)}
+        if row["state"] not in {"failed", "cancelled", "reconciliation_required"}:
+            status = "forward_not_stopped"
+        elif any(v == "reconciliation_required" for v in effects.values()):
+            status = "reconciliation_required"
+        elif all(v in {"not_started", "no_effect", "compensated"} for v in effects.values()):
+            status = "resolved"
+        else:
+            status = "compensation_pending"
+        return {"status": status, "effects": effects}
 
     def observe(self, source: str, effect: str, tenant: str, principal: str) -> str:
         """Derive outcome from canonical evidence, never alter source history."""

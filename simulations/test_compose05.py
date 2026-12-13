@@ -89,5 +89,100 @@ class SagaCases(unittest.TestCase):
         self.assertEqual("reconciliation_required", self.saga.observe(self.source, "create", "t", "p"))
 
 
+class OrderedSagaCases(unittest.TestCase):
+    def setUp(self):
+        self.repo = WorkforceRepository()
+        self.life = Lifecycle(self.repo)
+        self.saga = Saga(self.repo)
+        self.intent = {"paid":False,"deadline":40,
+            "effects":{k:{"id":k} for k in ("a","b","c","d")},
+            "compensations":{k:{"undo":k} for k in ("a","b","c","d")},
+            "effect_dependencies":{"a":[],"b":["a"],"c":["a"],"d":["b","c"]}}
+        self.source = self.admit(self.intent,"forward")
+        self.assertEqual(1,self.life.claim(self.source,"t","w"))
+
+    def admit(self,intent,token):
+        return Admission(self.repo).submit("t","p",token,intent,
+            Grant("t","p",fingerprint(intent),30))
+
+    def forward(self,key,outcome="SUCCESS"):
+        self.assertTrue(self.life.effect(self.source,"w",1,key,{"id":key}))
+        if outcome:
+            self.assertTrue(self.life.receipt(self.source,"w",1,key,"forward-"+key,outcome,"proof"))
+
+    def stop(self):
+        self.assertTrue(self.life.cancel(self.source,"t","p","stop"))
+        self.repo.now=5
+        self.assertTrue(self.life.recover(self.source))
+
+    def propose(self,key):
+        return self.saga.proposal(self.source,key,"t","p",40)
+
+    def undo(self,key,unknown=False):
+        intent=self.propose(key)
+        self.assertIsNotNone(intent)
+        child=self.saga.dispatch(self.source,key,"t","p",40,Grant("t","p",fingerprint(intent),30))
+        self.assertIsNotNone(child)
+        self.assertEqual(1,self.life.claim(child,"t","undo"))
+        self.assertTrue(self.life.effect(child,"undo",1,"compensate",intent["effects"]["compensate"]))
+        if unknown:
+            self.repo.now=10
+            self.assertTrue(self.life.recover(child))
+        else:
+            self.assertTrue(self.life.receipt(child,"undo",1,"compensate","undo-"+key,"SUCCESS","proof"))
+            self.assertTrue(self.life.finish(child,"undo",1,"artifact",True))
+        return child
+
+    def test_reverse_diamond(self):
+        self.assertFalse(self.life.effect(self.source,"w",1,"d",{"id":"d"}))
+        for key in ("a","b","c","d"):
+            self.forward(key)
+        self.stop()
+        original=self.repo.snapshot()["commands"][self.source]
+        for key in ("a","b","c"):
+            self.assertIsNone(self.propose(key))
+        self.undo("d")
+        self.assertIsNone(self.propose("a"))
+        self.undo("b")
+        self.assertIsNone(self.propose("a"))
+        self.undo("c")
+        self.assertEqual({"b","c","d"},set(self.propose("a")["compensation_of"]["resolved_dependents"]))
+        self.undo("a")
+        self.assertEqual("resolved",self.saga.aggregate(self.source,"t","p")["status"])
+        self.assertEqual(original,self.repo.snapshot()["commands"][self.source])
+
+    def test_unknown_transitive_blocks(self):
+        for key in ("a","b","c"):
+            self.forward(key)
+        self.forward("d",None)
+        self.stop()
+        for key in ("a","b","c","d"):
+            self.assertIsNone(self.propose(key))
+        self.assertEqual("reconciliation_required",self.saga.aggregate(self.source,"t","p")["status"])
+
+    def test_not_started_and_no_effect(self):
+        self.forward("a")
+        self.forward("b","NO_EFFECT")
+        self.stop()
+        self.undo("a")
+        self.assertEqual("resolved",self.saga.aggregate(self.source,"t","p")["status"])
+
+    def test_unknown_undo_blocks_ancestors(self):
+        self.forward("a")
+        self.forward("b")
+        self.stop()
+        self.undo("b",unknown=True)
+        self.assertIsNone(self.propose("a"))
+        self.assertEqual("reconciliation_required",self.saga.aggregate(self.source,"t","p")["status"])
+
+    def test_invalid_graphs(self):
+        for graph in ({"a":[]},{"a":["a"],"b":[],"c":[],"d":[]},
+                      {"a":["b"],"b":["a"],"c":[],"d":[]},
+                      {"a":["missing"],"b":[],"c":[],"d":[]},
+                      {"a":[],"b":["a","a"],"c":[],"d":[]},None):
+            intent={**self.intent,"effect_dependencies":graph}
+            self.assertIsNone(self.admit(intent,"invalid"))
+
+
 if __name__ == "__main__":
     unittest.main()
