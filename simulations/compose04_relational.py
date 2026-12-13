@@ -44,6 +44,13 @@ class WorkforceRelationalRepository(RelationalRepository):
                 WorkforceRelationalRepository.lock_identity(
                     conn,scope[1],scope[3],identity("workforce-child",scope[2],scope[4]))
             RelationalRepository.lock_scope(conn,("command",scope[2]))
+        elif scope and scope[0]=="compensation":
+            if len(scope)!=5 or tenant_for(scope[3])!=scope[1]:
+                raise ValueError("Invalid compensation scope")
+            _,tenant,principal,source,effect=scope
+            WorkforceRelationalRepository.lock_identity(conn,tenant,principal,
+                identity("saga-compensation",source,effect))
+            WorkforceRelationalRepository.lock_scope(conn,("command",source))
         elif scope and scope[0]=="identity":
             if len(scope)!=4:
                 raise ValueError("Invalid identity scope")
@@ -75,6 +82,8 @@ class WorkforceRelationalRepository(RelationalRepository):
         if scope[0]=="workforce":
             binding=identity(scope[1],scope[3],identity("workforce-child",scope[2],scope[4])) if len(scope)==5 else None
             return WorkforceRelationalRepository.parent_snapshot(conn,scope[2],binding)
+        if scope[0]=="compensation":
+            return WorkforceRelationalRepository.saga_snapshot(conn,*scope[1:])
         if scope[0]=="identity":
             return WorkforceRelationalRepository.parent_snapshot(conn,None,identity(*scope[1:]))
         if scope[0]=="occurrence":
@@ -124,6 +133,31 @@ class WorkforceRelationalRepository(RelationalRepository):
             return self.parent_snapshot(conn,parent)
 
     @staticmethod
+    def saga_snapshot(conn,tenant,principal,source,effect):
+        binding=identity(tenant,principal,identity("saga-compensation",source,effect))
+        return conn.execute("""WITH target AS (
+            SELECT command FROM compose03_relational.keys WHERE key=%s
+        ) SELECT compose03_relational.command_snapshot(%s,NULL) ||
+            jsonb_build_object(
+            'commands',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(c)-'key')
+                FROM compose03_relational.commands c WHERE key=%s OR key IN (SELECT command FROM target)),'{}'::jsonb),
+            'keys',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(command))
+                FROM compose03_relational.keys WHERE key=%s),'{}'::jsonb),
+            'effects',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(e)-'key'-'tenant_id')
+                FROM compose03_relational.effects e WHERE (command=%s AND effect=%s)
+                OR (command IN (SELECT command FROM target) AND effect='compensate')),'{}'::jsonb),
+            'receipts',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(r)-'key'-'tenant_id'-'receipt_id')
+                FROM compose03_relational.receipts r WHERE (command=%s AND effect=%s)
+                OR (command IN (SELECT command FROM target) AND effect='compensate')),'{}'::jsonb),
+            'plans','{}'::jsonb,'bindings','{}'::jsonb)""",
+            (binding,source,source,binding,source,effect,source,effect)).fetchone()[0]
+
+    def compensation_snapshot(self,source,effect,tenant,principal):
+        with connect() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return self.saga_snapshot(conn,tenant,principal,source,effect)
+
+    @staticmethod
     def read(conn):
         return conn.execute("""SELECT body || jsonb_build_object(
           'plans',COALESCE((SELECT jsonb_object_agg(key,to_jsonb(p)-'key')
@@ -134,6 +168,17 @@ class WorkforceRelationalRepository(RelationalRepository):
 
     @staticmethod
     def validate_delta(scope, before, staged):
+        if scope[0]=="compensation":
+            _,tenant,principal,source,effect=scope
+            mapped=("identity",tenant,principal,identity("saga-compensation",source,effect))
+            WorkforceRelationalRepository.validate_delta(mapped,before,staged)
+            # Validate the new command against the same immutable source evidence.
+            from compose05 import Saga
+            for key in set(staged["commands"])-set(before["commands"]):
+                intent=staged["commands"][key]["intent"]
+                if Saga._proposal(before,source,effect,tenant,principal,intent.get("deadline"))!=intent:
+                    raise ValueError("Compensation source evidence mismatch")
+            return
         if scope[0] in {"identity","workforce","occurrence"}:
             # Exact token lock must cover every newly admitted identity.
             expected=None
@@ -185,6 +230,12 @@ class WorkforceRelationalRepository(RelationalRepository):
 
     @staticmethod
     def validate_write(scope, table, key, value, existing):
+        if scope[0]=="compensation":
+            _,tenant,principal,source,effect=scope
+            WorkforceRelationalRepository.validate_write(
+                ("identity",tenant,principal,identity("saga-compensation",source,effect)),
+                table,key,value,existing)
+            return
         if scope[0]=="cancel":
             if (table=="commands" and existing and tenant_for(key)==tenant_for(scope[1])):
                 return

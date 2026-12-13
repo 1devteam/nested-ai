@@ -58,6 +58,13 @@ class Repository:
     def coordination_snapshot(self, parent: str) -> dict:
         return self.snapshot()
 
+    def compensation_snapshot(self, source: str, effect: str, tenant: str, principal: str) -> dict:
+        return self.snapshot()
+
+    @staticmethod
+    def compensation_scope(source: str, effect: str, tenant: str, principal: str) -> tuple[str, ...]:
+        return ("compensation", tenant, principal, source, effect)
+
     @staticmethod
     def cancellation_scope(key: str) -> tuple[str, ...]:
         return ("command", key)
@@ -75,7 +82,22 @@ class Admission:
         self.repo = repo
 
     def stage(self, db: dict, tenant: str, principal: str, token: str,
-              intent: dict, grant: Grant) -> str | None:
+              intent: dict, grant: Grant, *, compensation: bool = False) -> str | None:
+        if not isinstance(intent, dict):
+            return None
+        try:
+            parts = json.loads(token)
+        except (ValueError, TypeError):
+            parts = None
+        reserved = isinstance(parts, list) and bool(parts) and parts[0] == "saga-compensation"
+        if reserved != compensation or ("compensation_of" in intent) != compensation:
+            return None
+        if compensation:
+            from compose05 import Saga
+            if len(parts) != 3 or not all(isinstance(p, str) for p in parts) or token != identity(*parts):
+                return None
+            if Saga._proposal(db, parts[1], parts[2], tenant, principal, intent.get("deadline")) != intent:
+                return None
         digest = fingerprint(intent)
         if (not all((tenant, principal, token)) or grant.tenant != tenant
                 or grant.principal != principal or grant.intent_digest != digest
