@@ -31,7 +31,8 @@ class Saga:
     def _proposal(db: dict, source: str, effect: str, tenant: str,
                   principal: str, deadline: int) -> dict | None:
         row = db["commands"].get(source)
-        if not row or (row["tenant"], row["principal"]) != (tenant, principal):
+        if (not row or (row["tenant"], row["principal"]) != (tenant, principal)
+                or type(deadline) is not int or deadline <= 0 or "compensation_of" in row["intent"]):
             return None
         # Only after the forward operation has stopped. No speculative undo
         # of an executing command or of an unknown provider outcome.
@@ -49,7 +50,7 @@ class Saga:
         rid, receipt = receipts[0]
         # Explicit immutable compensation inventory authorized in original intent.
         inventory = row["intent"].get("compensations", {})
-        if effect not in inventory:
+        if not isinstance(inventory, dict) or effect not in inventory:
             return None
         payload = {"source": source, "effect": effect, "receipt": rid,
                    "receipt_digest": fingerprint(receipt), "operation": inventory[effect]}
@@ -59,24 +60,24 @@ class Saga:
     def proposal(self, source: str, effect: str, tenant: str, principal: str,
                  deadline: int) -> dict | None:
         """Read-only proposal; never creates or extends a grant."""
-        return self._proposal(self.repo.snapshot(), source, effect, tenant, principal, deadline)
+        return self._proposal(self.repo.compensation_snapshot(source, effect, tenant, principal),
+                              source, effect, tenant, principal, deadline)
 
     def dispatch(self, source: str, effect: str, tenant: str, principal: str,
                  deadline: int, grant: Grant, *, fault: bool = False) -> str | None:
-        """Sequential mock transaction; relational scope extension is not yet supported."""
-        if self.repo.__class__.transact is not Repository.transact:
-            raise NotImplementedError("Saga transaction scope requires relational qualification")
+        """Revalidate original evidence under the canonical scoped transaction."""
         def stage(db):
             intent = self._proposal(db, source, effect, tenant, principal, deadline)
             if intent is None:
                 return None
             token = identity("saga-compensation", source, effect)
-            return self.admission.stage(db, tenant, principal, token, intent, grant)
-        return self.repo.transact(stage, fault, scope=("admission", tenant))
+            return self.admission.stage(db, tenant, principal, token, intent, grant, compensation=True)
+        return self.repo.transact(stage, fault,
+            scope=self.repo.compensation_scope(source, effect, tenant, principal))
 
     def observe(self, source: str, effect: str, tenant: str, principal: str) -> str:
         """Derive outcome from canonical evidence, never alter source history."""
-        db = self.repo.snapshot()
+        db = self.repo.compensation_snapshot(source, effect, tenant, principal)
         row = db["commands"].get(source)
         if not row or (row["tenant"], row["principal"]) != (tenant, principal):
             return "unavailable"
