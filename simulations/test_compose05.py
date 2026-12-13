@@ -78,6 +78,44 @@ class SagaCases(unittest.TestCase):
         self.assertIsNone(self.saga.dispatch(self.source, "create", "t", "p", 40,
             Grant("t", "p", "bad", 30)))
 
+    def test_recovered_receipt_completion(self):
+        self.stop()
+        child = self.dispatch()
+        self.assertEqual(1, self.life.claim(child, "t", "undo"))
+        payload = self.repo.snapshot()["commands"][child]["intent"]["effects"]["compensate"]
+        self.assertTrue(self.life.effect(child, "undo", 1, "compensate", payload))
+        self.assertTrue(self.life.receipt(child, "undo", 1, "compensate", "undo-r", "SUCCESS", "proof"))
+        before = self.repo.snapshot()
+        self.repo.now = 10
+        self.assertTrue(self.life.recover(child))
+        self.assertEqual(2, self.life.claim(child, "t", "replacement"))
+        self.assertFalse(self.life.effect(child, "replacement", 2, "compensate", payload))
+        self.assertFalse(self.life.receipt(child, "replacement", 2, "compensate", "undo-r", "SUCCESS", "proof"))
+        self.assertFalse(self.life.receipt(child, "undo", 1, "compensate", "undo-r", "SUCCESS", "proof"))
+        self.assertFalse(self.life.finish(child, "undo", 1, "artifact", True))
+        self.assertFalse(self.life.finish(child, "replacement", 2, "artifact", False))
+        self.assertTrue(self.life.finish(child, "replacement", 2, "artifact", True))
+        after = self.repo.snapshot()
+        self.assertEqual(before["receipts"], after["receipts"])
+        self.assertEqual(before["effects"], after["effects"])
+        self.assertEqual("compensated", self.saga.observe(self.source, "create", "t", "p"))
+
+    def test_completion_requires_receipt_provenance(self):
+        self.stop()
+        child = self.dispatch()
+        self.life.claim(child, "t", "undo")
+        payload = self.repo.snapshot()["commands"][child]["intent"]["effects"]["compensate"]
+        self.assertTrue(self.life.effect(child, "undo", 1, "compensate", payload))
+        self.assertTrue(self.life.receipt(child, "undo", 1, "compensate", "undo-r", "SUCCESS", "proof"))
+        db = self.repo.snapshot()
+        self.assertTrue(Lifecycle.confirmed_effect(db, child, "compensate", payload))
+        rid = next(k for k,v in db["receipts"].items() if v["command"] == child)
+        original = db["receipts"].pop(rid)
+        self.assertFalse(Lifecycle.confirmed_effect(db, child, "compensate", payload))
+        for field, value in (("generation", 2), ("provenance", "wrong"), ("digest", ""), ("outcome", "NO_EFFECT")):
+            db["receipts"][rid] = {**original, field: value}
+            self.assertFalse(Lifecycle.confirmed_effect(db, child, "compensate", payload))
+
     def test_unknown_compensation(self):
         self.stop()
         child = self.dispatch()

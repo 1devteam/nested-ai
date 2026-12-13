@@ -100,7 +100,7 @@ CREATE FUNCTION command_snapshot(p_command text,p_receipt text) RETURNS jsonb LA
  'keys', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(command)) FROM keys WHERE FALSE),'{}'::jsonb),
  'attempts', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id') FROM attempts t WHERE command = p_command),'{}'::jsonb),
  'effects', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id') FROM effects t WHERE command = p_command),'{}'::jsonb),
- 'receipts', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id'-'receipt_id') FROM receipts t WHERE key = p_receipt),'{}'::jsonb),
+ 'receipts', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id'-'receipt_id') FROM receipts t WHERE command = p_command OR key = p_receipt),'{}'::jsonb),
  'events', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id') FROM events t WHERE command = p_command),'{}'::jsonb),
  'schedules', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id'-'schedule_id') FROM schedules t WHERE FALSE),'{}'::jsonb),
  'occurrences', COALESCE((SELECT jsonb_object_agg(key,to_jsonb(t)-'key'-'tenant_id'-'schedule_key'-'kind'-'slot') FROM occurrences t WHERE FALSE),'{}'::jsonb)

@@ -200,6 +200,7 @@ class Lifecycle:
             eid, receipt_id = identity(key, effect), identity(row["tenant"], rid)
             record = db["effects"].get(eid)
             if (not self.active(row, worker, generation) or not record or not rid or not digest
+                    or record["generation"] != generation
                     or outcome not in {"SUCCESS", "NO_EFFECT"}):
                 return None
             value = {"command": key, "effect": effect, "outcome": outcome, "digest": digest,
@@ -264,6 +265,23 @@ class Lifecycle:
             return True
         return bool(self.repo.transact(apply, fault, scope=self.repo.cancellation_scope(key)))
 
+    @staticmethod
+    def confirmed_effect(db: dict, key: str, effect: str, payload: Any) -> bool:
+        """Bind completion to immutable effect, receipt and originating attempt."""
+        record = db["effects"].get(identity(key, effect))
+        if (not record or record["outcome"] != "SUCCESS"
+                or record["digest"] != fingerprint(payload)):
+            return False
+        attempt = db["attempts"].get(identity(key, str(record["generation"])))
+        if not attempt or attempt["command"] != key or attempt["generation"] != record["generation"]:
+            return False
+        receipts = [r for r in db["receipts"].values()
+                    if r["command"] == key and r["effect"] == effect]
+        return (len(receipts) == 1 and receipts[0]["outcome"] == "SUCCESS"
+                and receipts[0]["generation"] == record["generation"]
+                and receipts[0]["provenance"] == attempt["worker"]
+                and bool(receipts[0]["digest"]))
+
     def finish(self, key: str, worker: str, generation: int, artifact: str, verified: bool) -> bool:
         # Narrow synthetic acceptance/finalization in one transaction. Real proof binding open.
         def apply(db):
@@ -285,8 +303,8 @@ class Lifecycle:
                     evidence[task] = child["terminal_receipt"]
                 if artifact != fingerprint(evidence):
                     return None
-            if any(db["effects"].get(identity(key,e), {}).get("outcome") != "SUCCESS"
-                   for e in row["intent"]["effects"]):
+            if any(not self.confirmed_effect(db, key, effect, payload)
+                   for effect, payload in row["intent"]["effects"].items()):
                 return None
             row.update(state="succeeded", acceptance=artifact, terminal_receipt=fingerprint([key, artifact]))
             self.repo.event(db, key, "terminal_success")
