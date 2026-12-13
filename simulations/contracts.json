@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "authority_status": "proposed_unapproved",
+  "contracts": {
+    "C01": {
+      "owner": "identity",
+      "invariant": "principal and tenant scopes agree"
+    },
+    "C03": {
+      "owner": "canonical execution state",
+      "invariant": "stable command/attempt, explicit outcomes, terminal fencing"
+    },
+    "C04": {
+      "owner": "event authority",
+      "invariant": "durable typed event with state consistency"
+    },
+    "N05": {
+      "owner": "existing governance and treasury",
+      "invariant": "authorized bounded decision"
+    },
+    "N06": {
+      "owner": "admission",
+      "invariant": "stable durable command before acknowledgement"
+    },
+    "N07": {
+      "owner": "execution",
+      "invariant": "scoped dispatch and attempt identity"
+    },
+    "N10": {
+      "owner": "independent observation",
+      "invariant": "read committed facts, report missing evidence"
+    },
+    "EX04": {
+      "owner": "workforce coordination",
+      "invariant": "successful prerequisite and bounded child budget"
+    },
+    "EX05": {
+      "owner": "scheduler trigger",
+      "invariant": "unique fire and true outcome"
+    },
+    "EX06": {
+      "owner": "existing governance",
+      "invariant": "no fail-open approval"
+    },
+    "EX07": {
+      "owner": "compensation coordination",
+      "invariant": "explicit outcome and definitive compensation"
+    }
+  }
+}

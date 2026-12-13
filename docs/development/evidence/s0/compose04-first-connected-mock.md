@@ -1,0 +1,8 @@
+# COMPOSE-04 first connected mock — UNVERIFIED
+Baseline eaaef926ecdee7fd6aa9eb7c7772ca7667731e8e. Development unblocked; merge qualification unchanged.
+
+PRE-01 partial: actual coordinator, revenue consumer, route and composition defects are recorded in prior Drive findings. Reverse consumer closure remains open. No production wiring.
+PRE-02 candidate: immutable plan digest bound to parent intent, tenant/principal scoped bindings, canonical child admission in one mock transaction; role and nonfinancial cap in child intent, predecessor terminal receipt references. No second command state. Reuse canonical lifecycle for cancellation and completion.
+PRE-03 initial challenge inventory: 32 named connected/plan controls, including forward edges, cycle, missing proof, cancellation, recovery, stale attempts, rollback, lost ACK, namespace collision, independent tenant/principal, wide/deep graphs. This is not the required three-design comparative receipt. No empirical throughput claim.
+
+Residuals: mock only, no SQL mapping or transactional concurrent parent cancellation; direct Lifecycle.finish can bypass workforce gate, direct admission token namespace remains unreserved, parent lease renewal unavailable, synthetic grants and proof, no external effects or actual assignment enforcement, no failure transition, cancellation fanout not atomic, no authenticated readback policy, no persisted independent case receipts. These are explicit challenges, not qualified mechanisms. Cap bounds allocated synthetic integers only, not treasury. T4 independent audit remains open. Existing app startup and auth failures unchanged. Do not activate workforce routes or merge based on this work alone.

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "A09",
+    "kind": "cancel",
+    "description": "late RUNNING callback after cancelled",
+    "inputs": {},
+    "expected": "cancelled",
+    "basis": "C03; existing callback writes status unconditionally"
+  },
+  {
+    "id": "A10",
+    "kind": "cancel_terminal",
+    "description": "cancel after uppercase COMPLETED callback",
+    "inputs": {},
+    "expected": "reject_terminal_cancel",
+    "basis": "C03; cancel guards only lowercase states"
+  }
+]

@@ -1,0 +1,25 @@
+name: Composition helper controls
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/composition_helper.py'
+      - 'simulations/test_composition_helper.py'
+      - '.github/workflows/composition-helper.yml'
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run observation helper controls
+        working-directory: simulations
+        run: python -m unittest -v test_composition_helper

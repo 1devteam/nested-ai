@@ -60,43 +60,55 @@ async def setup_mcp() -> None:
     logger.info("Initialising MCP subsystem …")
 
     client = MCPClient()
-    bridge = get_mcp_tool_bridge()
-    registry: MCPServerRegistry = get_mcp_server_registry()
+    try:
+        bridge = get_mcp_tool_bridge()
+        registry: MCPServerRegistry = get_mcp_server_registry()
 
-    started: list[str] = []
-    failed: list[str] = []
+        started: list[str] = []
+        failed: list[str] = []
 
-    for cfg in registry.get_enabled():
-        client.register_server(cfg.server)
-        success = await client.start_server(cfg.name)
-        if success:
-            started.append(cfg.name)
-        else:
-            failed.append(cfg.name)
-            if cfg.required:
-                raise RuntimeError(
-                    f"Required MCP server '{cfg.name}' failed to start. "
-                    "Check that the command is installed and accessible."
+        for cfg in registry.get_enabled():
+            client.register_server(cfg.server)
+            success = await client.start_server(cfg.name)
+            if success:
+                started.append(cfg.name)
+            else:
+                failed.append(cfg.name)
+                if cfg.required:
+                    raise RuntimeError(
+                        f"Required MCP server '{cfg.name}' failed to start. "
+                        "Check that the command is installed and accessible."
+                    )
+                await client.stop_server(cfg.name)
+                logger.warning(
+                    f"Optional MCP server '{cfg.name}' failed to start — "
+                    "falling back to in-process MCPToolBridge for built-in tools."
                 )
-            logger.warning(
-                f"Optional MCP server '{cfg.name}' failed to start — "
-                "falling back to in-process MCPToolBridge for built-in tools."
-            )
 
-    integration = MCPAgentIntegration(client)
+        integration = MCPAgentIntegration(client)
 
-    _mcp_client = client
-    _mcp_integration = integration
-    _mcp_bridge = bridge
+        _mcp_client = client
+        _mcp_integration = integration
+        _mcp_bridge = bridge
 
-    logger.info(
-        "MCP subsystem ready",
-        extra={
-            "started_servers": started,
-            "failed_servers": failed,
-            "bridge_tools": bridge.tool_names(),
-        },
-    )
+        logger.info(
+            "MCP subsystem ready",
+            extra={
+                "started_servers": started,
+                "failed_servers": failed,
+                "bridge_tools": bridge.tool_names(),
+            },
+        )
+
+    except BaseException:
+        _mcp_client = None
+        _mcp_integration = None
+        _mcp_bridge = None
+        try:
+            await client.shutdown()
+        except Exception:
+            logger.exception("MCP rollback failed")
+        raise
 
 
 async def teardown_mcp() -> None:
@@ -110,11 +122,11 @@ async def teardown_mcp() -> None:
         return
 
     logger.info("Shutting down MCP subsystem …")
-    await _mcp_client.shutdown()
-
+    client = _mcp_client
     _mcp_client = None
     _mcp_integration = None
     _mcp_bridge = None
+    await client.shutdown()
 
     logger.info("MCP subsystem shut down.")
 

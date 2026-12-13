@@ -1,0 +1,40 @@
+[
+  {
+    "id": "D01",
+    "kind": "saga",
+    "description": "executor returns REJECTED",
+    "inputs": {
+      "outcome": "REJECTED"
+    },
+    "expected": "stop",
+    "basis": "EX07; _execute_step only exception signals failure"
+  },
+  {
+    "id": "D02",
+    "kind": "saga",
+    "description": "executor returns ERROR",
+    "inputs": {
+      "outcome": "ERROR"
+    },
+    "expected": "stop",
+    "basis": "EX07; same mechanism"
+  },
+  {
+    "id": "D03",
+    "kind": "saga",
+    "description": "executor raises",
+    "inputs": {
+      "throws": true
+    },
+    "expected": "stop",
+    "basis": "EX07 positive model control"
+  },
+  {
+    "id": "D04",
+    "kind": "saga_cancel",
+    "description": "compensation writes status",
+    "inputs": {},
+    "expected": "cancelled_if_effect_definitively_stopped",
+    "basis": "C03; direct unconditional uppercase write conditional on row exists"
+  }
+]

@@ -1,0 +1,174 @@
+name: S0 isolated fault contracts
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/s0-fault-contracts.yml']
+permissions:
+  contents: read
+jobs:
+  faults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SUBJECT_SHA: d00604ed474b545318f49e516ff1ab9d8f65230a
+      ENVIRONMENT: development
+      OTEL_ENABLED: 'false'
+      DATABASE_URL: postgresql://baseline:disposable-ci-only@127.0.0.1:5432/nested_baseline
+      SECRET_KEY: disposable-baseline-ci-only-not-production
+      JWT_SECRET_KEY: disposable-baseline-ci-jwt-not-production
+      OPENAI_API_KEY: ''
+      ANTHROPIC_API_KEY: ''
+      GOOGLE_API_KEY: ''
+      XAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install unchanged subject
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          git rev-parse HEAD > evidence/source-sha.txt
+          python -m pip install -r requirements.txt > evidence/install.log 2>&1
+          python -m pip freeze --all > evidence/resolved.txt
+          python -m pip check > evidence/pip-check.txt
+      - name: Run isolated negative contract assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > s0_fault_probe.py <<'PY'
+          """Synthetic boundary fault probes; no provider calls or actual money."""
+          import asyncio
+          from types import SimpleNamespace
+          from unittest.mock import AsyncMock, MagicMock, patch
+          import pytest
+
+          def test_nats_connection_truth():
+              from backend.core.event_bus import nats_bus as module
+
+              async def exercise():
+                  bus = module.NATSEventBus("nats://127.0.0.1:1")
+                  with patch.object(module, "NATS_AVAILABLE", True), patch.object(
+                      module.nats, "connect", AsyncMock(side_effect=OSError("synthetic"))
+                  ):
+                      await bus.connect()
+                  assert not bus.is_connected(), "transport unavailable but reported connected"
+
+              asyncio.run(exercise())
+
+          def test_nats_local_shutdown():
+              from backend.core.event_bus import nats_bus as module
+
+              async def exercise():
+                  bus = module.NATSEventBus()
+                  with patch.object(module, "NATS_AVAILABLE", False):
+                      await bus.connect()
+                      await bus.disconnect()
+                  assert not bus.is_connected(), "shutdown retained connected state"
+
+              asyncio.run(exercise())
+
+          @pytest.mark.parametrize("operation", ["charge", "reward"])
+          def test_marketplace_partial_mutation(operation):
+              from backend.economy.resource_marketplace import ResourceMarketplace
+
+              async def exercise():
+                  market = ResourceMarketplace()
+                  market._redis_ready = True
+                  mutate = AsyncMock(return_value=900.0)
+                  append = AsyncMock(side_effect=OSError("synthetic append failure"))
+                  with patch.object(market, "_redis_mutate_balance", mutate), patch.object(
+                      market, "_redis_append_txn", append
+                  ):
+                      try:
+                          await getattr(market, operation)(
+                              "synthetic-tenant", "synthetic-agent", 1.0, "compute"
+                          )
+                      except Exception:
+                          pass
+                  mutate.assert_awaited_once()
+                  append.assert_awaited_once()
+                  assert not market._transactions["synthetic-tenant"], (
+                      "second storage authority used after ambiguous primary mutation"
+                  )
+
+              asyncio.run(exercise())
+
+          def test_required_mcp_partial_start_rollback():
+              from backend.integrations.mcp import setup as module
+
+              async def exercise():
+                  client = MagicMock()
+                  client.start_server = AsyncMock(side_effect=[True, False])
+                  client.shutdown = AsyncMock()
+                  registry = MagicMock()
+                  registry.get_enabled.return_value = [
+                      SimpleNamespace(name="synthetic-a", required=False, server=object()),
+                      SimpleNamespace(name="synthetic-b", required=True, server=object()),
+                  ]
+                  with patch.object(module, "_mcp_client", None), patch.object(
+                      module, "MCPClient", return_value=client
+                  ), patch.object(module, "get_mcp_server_registry", return_value=registry), patch.object(
+                      module, "get_mcp_tool_bridge", return_value=MagicMock()
+                  ):
+                      with pytest.raises(RuntimeError, match="Required MCP server"):
+                          await module.setup_mcp()
+                      await module.teardown_mcp()
+                  client.shutdown.assert_awaited_once()
+
+              asyncio.run(exercise())
+
+          @pytest.mark.parametrize("outcome", ["REJECTED", "ERROR", "FAILED", "SUCCESS"])
+          def test_scheduler_outcome_projection(outcome):
+              from backend.core.scheduler.scheduler_service import SchedulerService
+
+              async def exercise():
+                  job = SimpleNamespace(
+                      is_active=True, max_runs=None, run_count=0,
+                      tenant_id="synthetic-tenant", agent_id="synthetic-agent",
+                      mission_payload={"objective": "synthetic", "budget": 0},
+                  )
+                  read = MagicMock()
+                  read.get = AsyncMock(return_value=job)
+                  read.commit = AsyncMock()
+                  write = MagicMock()
+                  write.execute = AsyncMock()
+                  write.commit = AsyncMock()
+                  def context(session):
+                      cm = MagicMock()
+                      cm.__aenter__ = AsyncMock(return_value=session)
+                      cm.__aexit__ = AsyncMock(return_value=False)
+                      return cm
+                  factory = MagicMock(side_effect=[context(read), context(write)])
+                  executor = SimpleNamespace(
+                      execute_mission=AsyncMock(return_value={"status": outcome})
+                  )
+                  service = SchedulerService(factory, executor, None)
+                  with patch.object(service, "_emit_event", AsyncMock()):
+                      await service._trigger_job("synthetic-job")
+                  executor.execute_mission.assert_awaited_once()
+                  write.execute.assert_awaited_once()
+                  statement = write.execute.await_args.args[0]
+                  params = statement.compile().params
+                  expected = "success" if outcome == "SUCCESS" else "failed"
+                  assert params["last_run_status"] == expected, params
+
+              asyncio.run(exercise())
+          PY
+          code=0
+          timeout 150s python -m pytest -o addopts='' -v --tb=short --junitxml=evidence/faults.xml s0_fault_probe.py > evidence/faults.log 2>&1 || code=$?
+          cat evidence/faults.log
+          printf 'exit=%s\n' "$code" > evidence/fault-status.txt
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s0-fault-contracts
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

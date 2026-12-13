@@ -150,19 +150,32 @@ class MCPClient(LoggerMixin):
             return False
 
     async def stop_server(self, server_name: str) -> None:
-        """
-        Stop MCP server process
-
-        Args:
-            server_name: Name of the server
-        """
+        """Terminate an owned subprocess, escalating on a bounded timeout."""
         process = self._processes.get(server_name)
-        if process:
-            process.terminate()
-            await process.wait()
-            del self._processes[server_name]
+        if process is None:
+            return
 
-            self.log_info(f"MCP server stopped: {server_name}")
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await asyncio.wait_for(process.wait(), timeout=5)
+
+        del self._processes[server_name]
+        prefix = f"{server_name}:"
+        for registry in (self._tools, self._prompts, self._resources):
+            for key in list(registry):
+                if key.startswith(prefix):
+                    del registry[key]
+        self.log_info(f"MCP server stopped: {server_name}")
 
     async def _discover_capabilities(self, server_name: str) -> None:
         """
@@ -471,9 +484,15 @@ class MCPClient(LoggerMixin):
 
     async def shutdown(self) -> None:
         """Shutdown all MCP servers"""
-        for server_name in list(self._processes.keys()):
-            await self.stop_server(server_name)
-
+        errors: list[Exception] = []
+        for server_name in list(self._processes):
+            try:
+                await self.stop_server(server_name)
+            except Exception as exc:
+                self.log_error(f"MCP server shutdown failed: {server_name}", exc_info=True)
+                errors.append(exc)
+        if errors:
+            raise ExceptionGroup("MCP subprocess shutdown failed", errors)
         self.log_info("All MCP servers shut down")
 
 

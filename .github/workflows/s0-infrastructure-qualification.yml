@@ -1,0 +1,211 @@
+name: S0 matched infrastructure qualification
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths: ['backend/**', '.github/workflows/s0-infrastructure-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      BASELINE_SHA: d00604ed474b545318f49e516ff1ab9d8f65230a
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      DATABASE_URL: postgresql://baseline:disposable-ci-only@127.0.0.1:5432/nested_baseline
+      REDIS_URL: redis://127.0.0.1:6379/0
+      NATS_URL: nats://127.0.0.1:4222
+      ENVIRONMENT: development
+      OTEL_ENABLED: 'false'
+      OTEL_SDK_DISABLED: 'true'
+      SECRET_KEY: disposable-baseline-ci-only-not-production
+      JWT_SECRET_KEY: disposable-baseline-ci-jwt-not-production
+      OPENAI_API_KEY: ''
+      ANTHROPIC_API_KEY: ''
+      GOOGLE_API_KEY: ''
+      XAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Establish shared dependency and image resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SHA"
+          printf 'baseline=%s\ncandidate=%s\n' "$BASELINE_SHA" "$CANDIDATE_SHA" > evidence/revisions.txt
+          diff -u baseline/requirements.txt candidate/requirements.txt
+          diff -u baseline/tests/integration/test_api_endpoints.py candidate/tests/integration/test_api_endpoints.py
+          diff -u baseline/tests/conftest.py candidate/tests/conftest.py
+          python -m pip install -r baseline/requirements.txt > evidence/install.log 2>&1
+          python -m pip freeze --all > evidence/resolved.txt
+          python -m pip check > evidence/pip-check.txt
+          for image in postgres:15-alpine redis:7-alpine nats:2.10-alpine; do
+            docker pull "$image"
+            docker image inspect "$image" --format '{{.Id}} {{json .RepoDigests}}' >> evidence/images.txt
+          done
+      - name: Matched infrastructure and inherited API tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          cleanup() {
+            docker rm -f s0-pg s0-redis s0-nats >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          cat > "$root/lifecycle_probe.py" <<'PY'
+          """Disposable infrastructure probes; no missions or provider calls."""
+          import asyncio
+          import subprocess
+          import sys
+          from unittest.mock import AsyncMock, patch
+          import pytest
+
+          async def docker(*args):
+              await asyncio.to_thread(
+                  subprocess.run, ["docker", *args], check=True,
+                  stdout=subprocess.DEVNULL, timeout=30,
+              )
+
+          async def eventually(predicate, timeout=20):
+              deadline = asyncio.get_running_loop().time() + timeout
+              while not await predicate():
+                  if asyncio.get_running_loop().time() >= deadline:
+                      raise AssertionError("service did not reach expected state")
+                  await asyncio.sleep(.25)
+
+          def test_nats_remote_loss_recovery():
+              from backend.core.event_bus.nats_bus import NATSEventBus
+              import nats
+
+              async def exercise():
+                  bus = NATSEventBus("nats://127.0.0.1:4222")
+                  await bus.connect()
+                  try:
+                      assert bus.nc is not None and bus.nc.is_connected
+                      assert bus.is_connected()
+                      receiver = await nats.connect("nats://127.0.0.1:4222")
+                      try:
+                          sub = await receiver.subscribe("s0.probe")
+                          await receiver.flush()
+                          await bus.publish("s0.probe", {"probe": True})
+                          assert (await sub.next_msg(timeout=3)).data
+                      finally:
+                          await receiver.close()
+                      await docker("stop", "-t", "1", "s0-nats")
+                      async def lost():
+                          return not bus.nc.is_connected
+                      await eventually(lost)
+                      reported = bus.is_connected()
+                      await docker("start", "s0-nats")
+                      await bus.disconnect()
+                      await bus.connect()
+                      assert bus.nc is not None and bus.nc.is_connected
+                      assert bus.is_connected()
+                      assert not reported, "remote loss was reported as connected"
+                  finally:
+                      await bus.disconnect()
+              asyncio.run(exercise())
+
+          def test_redis_loss_recovery():
+              from backend.economy.resource_marketplace import ResourceMarketplace
+
+              async def exercise():
+                  market = ResourceMarketplace("redis://127.0.0.1:6379/0")
+                  await market.connect()
+                  assert market._redis_ready
+                  client = market._redis
+                  try:
+                      assert await client.ping()
+                      await docker("stop", "-t", "1", "s0-redis")
+                      with pytest.raises(Exception):
+                          await client.ping()
+                      await market.close()
+                      released = market._redis is None and not market._redis_ready
+                      await docker("start", "s0-redis")
+                      await market.connect()
+                      assert market._redis_ready
+                      assert await market._redis.ping()
+                      assert released, "closed Redis client still published as available"
+                  finally:
+                      await market.close()
+              asyncio.run(exercise())
+
+          def test_repeated_application_connections():
+              from backend import main
+              from backend.database.session import async_engine
+              from sqlalchemy import text
+
+              async def exercise():
+                  observations = []
+                  # External MCP launch is outside this proof; actual other services run.
+                  with patch.object(main, "setup_mcp", AsyncMock()), patch.object(
+                      main, "teardown_mcp", AsyncMock()
+                  ):
+                      for _ in range(2):
+                          async with main.lifespan(main.app):
+                              market, bus = main.marketplace, main.event_bus
+                              assert market._redis_ready and await market._redis.ping()
+                              assert bus.nc is not None and bus.nc.is_connected
+                              async with async_engine.connect() as connection:
+                                  assert (await connection.execute(text("SELECT 1"))).scalar() == 1
+                              assert async_engine.pool.checkedin() >= 1
+                          observations.append({
+                              "market_released": market._redis is None and not market._redis_ready,
+                              "bus_closed": not bus.is_connected(),
+                              "pool_empty": async_engine.pool.checkedin() == 0,
+                              "executor_cleared": main.mission_executor is None,
+                          })
+                  print(observations)
+                  assert all(all(row.values()) for row in observations)
+              asyncio.run(exercise())
+          PY
+          for label in baseline candidate; do
+            cleanup
+            mkdir -p "$root/evidence/$label"
+            docker run -d --name s0-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=baseline -e POSTGRES_PASSWORD=disposable-ci-only -e POSTGRES_DB=nested_baseline postgres:15-alpine
+            docker run -d --name s0-redis -p 127.0.0.1:6379:6379 redis:7-alpine
+            docker run -d --name s0-nats -p 127.0.0.1:4222:4222 nats:2.10-alpine -js
+            for attempt in $(seq 1 30); do
+              if docker exec s0-pg pg_isready -U baseline -d nested_baseline && docker exec s0-redis redis-cli ping; then break; fi
+              sleep 1
+            done
+            docker exec s0-pg pg_isready -U baseline -d nested_baseline
+            test "$(docker exec s0-redis redis-cli ping)" = PONG
+            cd "$root/$label"
+            python -m alembic upgrade head > "$root/evidence/$label/migration.log" 2>&1
+            python -m alembic current > "$root/evidence/$label/migration-current.txt" 2>&1
+            cp "$root/lifecycle_probe.py" s0_real_lifecycle_probe.py
+            api=0
+            # Inherited test code is identical; retain every failure.
+            timeout 240s python -m pytest -o addopts='' -v --tb=short --junitxml="$root/evidence/$label/api.xml" tests/integration/test_api_endpoints.py > "$root/evidence/$label/api.log" 2>&1 || api=$?
+            probe=0
+            timeout 180s python -m pytest -o addopts='' -v -rA --tb=short --junitxml="$root/evidence/$label/lifecycle.xml" s0_real_lifecycle_probe.py > "$root/evidence/$label/lifecycle.log" 2>&1 || probe=$?
+            printf 'api=%s\nlifecycle=%s\n' "$api" "$probe" > "$root/evidence/$label/status.txt"
+            cat "$root/evidence/$label/api.log" "$root/evidence/$label/lifecycle.log"
+            for service in pg redis nats; do
+              docker logs "s0-$service" > "$root/evidence/$label/$service.log" 2>&1 || true
+            done
+            cd "$root"
+          done
+          # Keep raw inherited failures visible; this diagnostic is not a release gate override.
+          test "$(cat evidence/candidate/status.txt)" = "$(printf 'api=0\nlifecycle=0')"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s0-matched-infrastructure
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,4708 @@
+{
+  "schema_version": 1,
+  "evidence_class": "design_model_not_runtime",
+  "source_sha": "bd0943c5eefc2baafbdcfa93f9ec358da3ee2e6c",
+  "authority_sha": "01cd7f2f4a344b952b9243884c9b827680b00460",
+  "prebuild": [
+    {
+      "pass": 1,
+      "name": "Authority",
+      "decision": "Existing governance supplies scoped authorization; canonical admission alone creates command identity; API, scheduler, workforce and saga submit rather than independently dispatch.",
+      "basis": [
+        "C01",
+        "N05",
+        "N06",
+        "EX03–EX07"
+      ],
+      "unknown": [
+        "Existing governance binding and reachability",
+        "Treasury reservation contract"
+      ]
+    },
+    {
+      "pass": 2,
+      "name": "Persistence",
+      "decision": "Evaluate volatile dispatch, separate durable writes and atomic durable command/outbox. PostgreSQL is the proposed truth owner; NATS/Redis cannot confer acceptance.",
+      "basis": [
+        "C03",
+        "C04",
+        "N06",
+        "EX12"
+      ],
+      "unknown": [
+        "D01–D03 owner decisions",
+        "Actual PostgreSQL role, schema and isolation"
+      ]
+    },
+    {
+      "pass": 3,
+      "name": "Recovery",
+      "decision": "Evaluate claim generation, lease recovery, idempotency and explicit unknown external effects. Do not equate notification with acceptance or unacknowledged effect with absence.",
+      "basis": [
+        "N07",
+        "C03",
+        "C04",
+        "C06",
+        "N10"
+      ],
+      "unknown": [
+        "Actual transaction isolation",
+        "Provider reconciliation",
+        "Worker lifecycle and effect fencing"
+      ]
+    }
+  ],
+  "designs": [
+    {
+      "id": "A",
+      "name": "Guarded route + volatile dispatch",
+      "durable": false,
+      "atomic": false,
+      "description": "Hypothetical route containment plus common input guards; no durable queue, command idempotency, outbox or lease fencing."
+    },
+    {
+      "id": "B",
+      "name": "Durable command + separate event write",
+      "durable": true,
+      "atomic": false,
+      "description": "Same intended authorization, identity, recovery and lease model as C, but command/event writes are separate; isolates dual-write risk."
+    },
+    {
+      "id": "C",
+      "name": "Atomic command + outbox + fenced claim",
+      "durable": true,
+      "atomic": true,
+      "description": "One transaction for scoped identity, command and accepted event/dispatch intent; durable scan, lease generation and atomic terminal event. Transport wakeups optional."
+    }
+  ],
+  "scores": [
+    {
+      "id": "A",
+      "name": "Guarded route + volatile dispatch",
+      "passed": 16,
+      "failed": [
+        "P01",
+        "P12",
+        "P13",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P23",
+        "P24",
+        "P26",
+        "P27",
+        "P28",
+        "P29",
+        "P30"
+      ]
+    },
+    {
+      "id": "B",
+      "name": "Durable command + separate event write",
+      "passed": 27,
+      "failed": [
+        "P18",
+        "P19",
+        "P29"
+      ]
+    },
+    {
+      "id": "C",
+      "name": "Atomic command + outbox + fenced claim",
+      "passed": 30,
+      "failed": []
+    }
+  ],
+  "passes": 30,
+  "executions": 90,
+  "rows": [
+    {
+      "pass": "P01",
+      "group": "acceptance",
+      "scenario": "Valid admission commits identity and intent before acknowledgement",
+      "expected": "201; one command and one accepted event; commit precedes acknowledgement",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P01",
+      "group": "acceptance",
+      "scenario": "Valid admission commits identity and intent before acknowledgement",
+      "expected": "201; one command and one accepted event; commit precedes acknowledgement",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P01",
+      "group": "acceptance",
+      "scenario": "Valid admission commits identity and intent before acknowledgement",
+      "expected": "201; one command and one accepted event; commit precedes acknowledgement",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P02",
+      "group": "authority",
+      "scenario": "Unauthenticated principal",
+      "expected": "401 and no command/event",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 401,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P02",
+      "group": "authority",
+      "scenario": "Unauthenticated principal",
+      "expected": "401 and no command/event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 401,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P02",
+      "group": "authority",
+      "scenario": "Unauthenticated principal",
+      "expected": "401 and no command/event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 401,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P03",
+      "group": "authority",
+      "scenario": "Cross-tenant agent",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P03",
+      "group": "authority",
+      "scenario": "Cross-tenant agent",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P03",
+      "group": "authority",
+      "scenario": "Cross-tenant agent",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P04",
+      "group": "authority",
+      "scenario": "Insufficient scope",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P04",
+      "group": "authority",
+      "scenario": "Insufficient scope",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P04",
+      "group": "authority",
+      "scenario": "Insufficient scope",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P05",
+      "group": "authority",
+      "scenario": "Missing authorization",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P05",
+      "group": "authority",
+      "scenario": "Missing authorization",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P05",
+      "group": "authority",
+      "scenario": "Missing authorization",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P06",
+      "group": "authority",
+      "scenario": "Authorization for another principal",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P06",
+      "group": "authority",
+      "scenario": "Authorization for another principal",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P06",
+      "group": "authority",
+      "scenario": "Authorization for another principal",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P07",
+      "group": "authority",
+      "scenario": "Expired authorization",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "clock",
+            "detail": 10
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P07",
+      "group": "authority",
+      "scenario": "Expired authorization",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "clock",
+            "detail": 10
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P07",
+      "group": "authority",
+      "scenario": "Expired authorization",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "clock",
+            "detail": 10
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P08",
+      "group": "authority",
+      "scenario": "Stale policy revision",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P08",
+      "group": "authority",
+      "scenario": "Stale policy revision",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P08",
+      "group": "authority",
+      "scenario": "Stale policy revision",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P09",
+      "group": "authority",
+      "scenario": "Budget outside authorized ceiling",
+      "expected": "403 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P09",
+      "group": "authority",
+      "scenario": "Budget outside authorized ceiling",
+      "expected": "403 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P09",
+      "group": "authority",
+      "scenario": "Budget outside authorized ceiling",
+      "expected": "403 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 403,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P10",
+      "group": "authority",
+      "scenario": "Unqualified capability",
+      "expected": "503 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P10",
+      "group": "authority",
+      "scenario": "Unqualified capability",
+      "expected": "503 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P10",
+      "group": "authority",
+      "scenario": "Unqualified capability",
+      "expected": "503 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P11",
+      "group": "identity",
+      "scenario": "Missing idempotency key",
+      "expected": "400 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 400,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P11",
+      "group": "identity",
+      "scenario": "Missing idempotency key",
+      "expected": "400 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 400,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P11",
+      "group": "identity",
+      "scenario": "Missing idempotency key",
+      "expected": "400 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 400,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P12",
+      "group": "identity",
+      "scenario": "Retry identical logical intent",
+      "expected": "Same ID; one command and one accepted event",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P12",
+      "group": "identity",
+      "scenario": "Retry identical logical intent",
+      "expected": "Same ID; one command and one accepted event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 200,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P12",
+      "group": "identity",
+      "scenario": "Retry identical logical intent",
+      "expected": "Same ID; one command and one accepted event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 200,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P13",
+      "group": "identity",
+      "scenario": "Reuse key with changed objective",
+      "expected": "409; original command unchanged",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"different intent\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P13",
+      "group": "identity",
+      "scenario": "Reuse key with changed objective",
+      "expected": "409; original command unchanged",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 409,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P13",
+      "group": "identity",
+      "scenario": "Reuse key with changed objective",
+      "expected": "409; original command unchanged",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 409,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P14",
+      "group": "identity",
+      "scenario": "Same key in different tenant",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-b\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-b\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-b",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-b",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P14",
+      "group": "identity",
+      "scenario": "Same key in different tenant",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-b\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-b\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-b",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "accepted:cmd-2",
+            "command": "cmd-2",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-b",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P14",
+      "group": "identity",
+      "scenario": "Same key in different tenant",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-b\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-b\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-b",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "accepted:cmd-2",
+            "command": "cmd-2",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-b",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P15",
+      "group": "identity",
+      "scenario": "Same key in same tenant, distinct principal",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-b\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-b",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P15",
+      "group": "identity",
+      "scenario": "Same key in same tenant, distinct principal",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-b\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-b",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "accepted:cmd-2",
+            "command": "cmd-2",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P15",
+      "group": "identity",
+      "scenario": "Same key in same tenant, distinct principal",
+      "expected": "Distinct IDs and correctly scoped rows",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-b\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-b",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "accepted:cmd-2",
+            "command": "cmd-2",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P16",
+      "group": "transaction",
+      "scenario": "Database unavailable before write",
+      "expected": "503; no command/event",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "db_down"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P16",
+      "group": "transaction",
+      "scenario": "Database unavailable before write",
+      "expected": "503; no command/event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "db_down"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P16",
+      "group": "transaction",
+      "scenario": "Database unavailable before write",
+      "expected": "503; no command/event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "db_down"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P17",
+      "group": "transaction",
+      "scenario": "Command write fails",
+      "expected": "503; no command/event",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "command_write"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P17",
+      "group": "transaction",
+      "scenario": "Command write fails",
+      "expected": "503; no command/event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "command_write"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P17",
+      "group": "transaction",
+      "scenario": "Command write fails",
+      "expected": "503; no command/event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "command_write"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P18",
+      "group": "transaction",
+      "scenario": "Accepted event/outbox write fails",
+      "expected": "503; both writes absent",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "event_write"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P18",
+      "group": "transaction",
+      "scenario": "Accepted event/outbox write fails",
+      "expected": "503; both writes absent",
+      "design": "B",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "event_write"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P18",
+      "group": "transaction",
+      "scenario": "Accepted event/outbox write fails",
+      "expected": "503; both writes absent",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "event_write"
+            }
+          },
+          {
+            "action": "rollback",
+            "detail": {
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P19",
+      "group": "transaction",
+      "scenario": "Crash between command and dispatch intent writes",
+      "expected": "No partial command/event visible",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "crash_between_writes"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P19",
+      "group": "transaction",
+      "scenario": "Crash between command and dispatch intent writes",
+      "expected": "No partial command/event visible",
+      "design": "B",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "crash_between_writes"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P19",
+      "group": "transaction",
+      "scenario": "Crash between command and dispatch intent writes",
+      "expected": "No partial command/event visible",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "crash_between_writes"
+            }
+          },
+          {
+            "action": "rollback",
+            "detail": {
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P20",
+      "group": "transaction",
+      "scenario": "Unknown commit result before actual commit, retry",
+      "expected": "One durable identity and accepted event after retry",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "unknown_before_commit"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P20",
+      "group": "transaction",
+      "scenario": "Unknown commit result before actual commit, retry",
+      "expected": "One durable identity and accepted event after retry",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "unknown_before_commit"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P20",
+      "group": "transaction",
+      "scenario": "Unknown commit result before actual commit, retry",
+      "expected": "One durable identity and accepted event after retry",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "unknown_before_commit"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P21",
+      "group": "transaction",
+      "scenario": "Response lost after successful commit, retry",
+      "expected": "Retry returns original ID; no duplicate command/event",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          },
+          {
+            "id": "cmd-2",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "lost_ack"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-2",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P21",
+      "group": "transaction",
+      "scenario": "Response lost after successful commit, retry",
+      "expected": "Retry returns original ID; no duplicate command/event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "lost_ack"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 200,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P21",
+      "group": "transaction",
+      "scenario": "Response lost after successful commit, retry",
+      "expected": "Retry returns original ID; no duplicate command/event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "lost_ack"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          },
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 200,
+              "id": "cmd-1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P22",
+      "group": "recovery",
+      "scenario": "Worker unavailable, deferral not authorized",
+      "expected": "503 and no command",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P22",
+      "group": "recovery",
+      "scenario": "Worker unavailable, deferral not authorized",
+      "expected": "503 and no command",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P22",
+      "group": "recovery",
+      "scenario": "Worker unavailable, deferral not authorized",
+      "expected": "503 and no command",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P23",
+      "group": "recovery",
+      "scenario": "Worker unavailable, explicit durable deferral permitted",
+      "expected": "Durable acceptance and later worker claim",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 503,
+              "id": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P23",
+      "group": "recovery",
+      "scenario": "Worker unavailable, explicit durable deferral permitted",
+      "expected": "Durable acceptance and later worker claim",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "worker-recovered",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P23",
+      "group": "recovery",
+      "scenario": "Worker unavailable, explicit durable deferral permitted",
+      "expected": "Durable acceptance and later worker claim",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "worker-recovered",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P24",
+      "group": "recovery",
+      "scenario": "Notification loss after committed acceptance",
+      "expected": "Durable command independently claimable",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "queued",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "notification_lost"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "wakeups_lost",
+            "detail": true
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P24",
+      "group": "recovery",
+      "scenario": "Notification loss after committed acceptance",
+      "expected": "Durable command independently claimable",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "notification_lost"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "wakeups_lost",
+            "detail": true
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "worker",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P24",
+      "group": "recovery",
+      "scenario": "Notification loss after committed acceptance",
+      "expected": "Durable command independently claimable",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "notification_lost"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "wakeups_lost",
+            "detail": true
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "worker",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P25",
+      "group": "recovery",
+      "scenario": "Two workers receive same notification",
+      "expected": "Only one live claim",
+      "design": "A",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P25",
+      "group": "recovery",
+      "scenario": "Two workers receive same notification",
+      "expected": "Only one live claim",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P25",
+      "group": "recovery",
+      "scenario": "Two workers receive same notification",
+      "expected": "Only one live claim",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P26",
+      "group": "recovery",
+      "scenario": "Worker dies before effect, lease expires",
+      "expected": "Reclaim same command with greater generation",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P26",
+      "group": "recovery",
+      "scenario": "Worker dies before effect, lease expires",
+      "expected": "Reclaim same command with greater generation",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 2,
+            "leaseUntil": 11,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w2",
+              "generation": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P26",
+      "group": "recovery",
+      "scenario": "Worker dies before effect, lease expires",
+      "expected": "Reclaim same command with greater generation",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 2,
+            "leaseUntil": 11,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w2",
+              "generation": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P27",
+      "group": "recovery",
+      "scenario": "Stale worker tries terminal update after reclaim",
+      "expected": "Stale generation cannot alter command; current claim remains",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P27",
+      "group": "recovery",
+      "scenario": "Stale worker tries terminal update after reclaim",
+      "expected": "Stale generation cannot alter command; current claim remains",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 2,
+            "leaseUntil": 11,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w2",
+              "generation": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P27",
+      "group": "recovery",
+      "scenario": "Stale worker tries terminal update after reclaim",
+      "expected": "Stale generation cannot alter command; current claim remains",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 2,
+            "leaseUntil": 11,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w2",
+              "generation": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P28",
+      "group": "recovery",
+      "scenario": "Unknown external effect, lease expires",
+      "expected": "Reconciliation required; no automatic reclaim",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": null
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P28",
+      "group": "recovery",
+      "scenario": "Unknown external effect, lease expires",
+      "expected": "Reconciliation required; no automatic reclaim",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "reconciliation_required",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "unknown_effect",
+            "detail": "cmd-1"
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P28",
+      "group": "recovery",
+      "scenario": "Unknown external effect, lease expires",
+      "expected": "Reconciliation required; no automatic reclaim",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "reconciliation_required",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "unknown_effect",
+            "detail": "cmd-1"
+          },
+          {
+            "action": "clock",
+            "detail": 6
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P29",
+      "group": "terminal",
+      "scenario": "Terminal event write failure",
+      "expected": "No terminal state or terminal event committed; effect truth not inferred",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "completed",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": "SUCCESS"
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          },
+          {
+            "action": "terminal",
+            "detail": {
+              "id": "cmd-1",
+              "outcome": "SUCCESS"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P29",
+      "group": "terminal",
+      "scenario": "Terminal event write failure",
+      "expected": "No terminal state or terminal event committed; effect truth not inferred",
+      "design": "B",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "completed",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": "SUCCESS"
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P29",
+      "group": "terminal",
+      "scenario": "Terminal event write failure",
+      "expected": "No terminal state or terminal event committed; effect truth not inferred",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "running",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": null
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "terminal_rollback",
+            "detail": "cmd-1"
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P30",
+      "group": "terminal",
+      "scenario": "Duplicate terminal receipt",
+      "expected": "Idempotent acknowledgement; one terminal event",
+      "design": "A",
+      "passed": false,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "completed",
+            "generation": 0,
+            "leaseUntil": 0,
+            "completion": "SUCCESS"
+          }
+        ],
+        "events": [],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "volatile_dispatch",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1"
+            }
+          },
+          {
+            "action": "terminal",
+            "detail": {
+              "id": "cmd-1",
+              "outcome": "SUCCESS"
+            }
+          },
+          {
+            "action": "terminal",
+            "detail": {
+              "id": "cmd-1",
+              "outcome": "SUCCESS"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P30",
+      "group": "terminal",
+      "scenario": "Duplicate terminal receipt",
+      "expected": "Idempotent acknowledgement; one terminal event",
+      "design": "B",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "completed",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": "SUCCESS"
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "terminal:cmd-1",
+            "command": "cmd-1",
+            "type": "terminal",
+            "outcome": "SUCCESS"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": false
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "terminal",
+            "detail": {
+              "id": "cmd-1",
+              "outcome": "SUCCESS"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "pass": "P30",
+      "group": "terminal",
+      "scenario": "Duplicate terminal receipt",
+      "expected": "Idempotent acknowledgement; one terminal event",
+      "design": "C",
+      "passed": true,
+      "error": null,
+      "observation": {
+        "rows": [
+          {
+            "id": "cmd-1",
+            "key": "[\"tenant-a\",\"user-a\",\"intent-1\"]",
+            "intent": "[\"tenant-a\",\"synthetic read-only objective\",5]",
+            "tenant": "tenant-a",
+            "principal": "user-a",
+            "state": "completed",
+            "generation": 1,
+            "leaseUntil": 5,
+            "completion": "SUCCESS"
+          }
+        ],
+        "events": [
+          {
+            "id": "accepted:cmd-1",
+            "command": "cmd-1",
+            "type": "accepted"
+          },
+          {
+            "id": "terminal:cmd-1",
+            "command": "cmd-1",
+            "type": "terminal",
+            "outcome": "SUCCESS"
+          }
+        ],
+        "trace": [
+          {
+            "action": "admit",
+            "detail": {
+              "tenant": "tenant-a",
+              "key": "intent-1",
+              "fault": "none"
+            }
+          },
+          {
+            "action": "commit",
+            "detail": {
+              "id": "cmd-1",
+              "atomic": true
+            }
+          },
+          {
+            "action": "response",
+            "detail": {
+              "code": 201,
+              "id": "cmd-1"
+            }
+          },
+          {
+            "action": "claim",
+            "detail": {
+              "id": "cmd-1",
+              "worker": "w1",
+              "generation": 1
+            }
+          },
+          {
+            "action": "terminal",
+            "detail": {
+              "id": "cmd-1",
+              "outcome": "SUCCESS"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "selected": "C",
+  "limitations": [
+    "Atomicity, serialization, fencing and authorization are modeled, not actual PostgreSQL or application proof.",
+    "Candidate A is a hypothetical guarded route, not literal current source.",
+    "Candidate B is a hypothetical dual-write design.",
+    "Budget is an authorization cap, not a treasury reservation or money proof.",
+    "All operations sequential; two-worker contention is a deterministic ordering, not concurrent DB transactions.",
+    "External effect state is injected; no provider effects are performed.",
+    "No policy or schema approval inferred."
+  ]
+}

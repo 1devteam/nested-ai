@@ -56,6 +56,7 @@ class NATSEventBus:
         self.js: Optional[JetStreamContext] = None
         self._subscribers: Dict[str, list] = {}
         self._connected = False
+        self._connect_attempted = False
         # In-process request handlers: subject → async callable
         # Used for request-reply when NATS is unavailable.
         self._request_handlers: Dict[str, Callable] = {}
@@ -63,30 +64,36 @@ class NATSEventBus:
         if not NATS_AVAILABLE:
             logger.debug("NATS client not available — running in local-delivery mode")
 
-    async def connect(self):
-        """
-        Connect to NATS server
-
-        Like opening a connection to the post office
-        """
+    async def connect(self) -> None:
+        """Attempt remote connectivity without confusing local delivery with NATS."""
+        if self.is_connected():
+            return
+        if self.nc is not None:
+            await self.disconnect()
+        self._connect_attempted = True
         if not NATS_AVAILABLE:
-            logger.debug("NATS not available — using in-process local-delivery mode")
-            self._connected = True
+            logger.info("NATS unavailable; local delivery only")
             return
 
         try:
-            self.nc = await nats.connect(self.nats_url)
+            self.nc = await nats.connect(
+                self.nats_url, connect_timeout=2, max_reconnect_attempts=2
+            )
             self.js = self.nc.jetstream()
-            self._connected = True
-            logger.info(f"Connected to NATS at {self.nats_url}")
-
-            # Create streams for different event types
             await self._setup_streams()
-
-        except Exception as e:
-            logger.error(f"Failed to connect to NATS: {e}")
-            logger.info("Falling back to in-memory stub mode")
-            self._connected = True  # Continue in stub mode
+            self._connected = True
+            logger.info("Connected to NATS at %s", self.nats_url)
+        except BaseException as exc:
+            # A connection may have been acquired before setup failed.
+            try:
+                await self.disconnect()
+            except Exception:
+                logger.exception("Failed to release partially initialized NATS client")
+                raise
+            self._connect_attempted = True
+            if not isinstance(exc, Exception):
+                raise
+            logger.warning("NATS unavailable; local delivery only: %s", exc)
 
     async def _setup_streams(self):
         """
@@ -137,16 +144,15 @@ class NATSEventBus:
                 # Stream might already exist
                 logger.debug(f"Stream {stream_config['name']} setup: {e}")
 
-    async def disconnect(self):
-        """
-        Disconnect from NATS server
-
-        Like closing the connection to the post office
-        """
-        if self.nc and self._connected:
+    async def disconnect(self) -> None:
+        """Release the acquired client and invalidate remote connection state."""
+        self._connected = False
+        self._connect_attempted = False
+        if self.nc is not None:
             await self.nc.close()
-            self._connected = False
-            logger.info("Disconnected from NATS")
+            self.nc = None
+        self.js = None
+        logger.info("NATS event bus disconnected")
 
     async def publish(self, subject: str, data: dict):
         """
@@ -395,8 +401,8 @@ class NATSEventBus:
         await self.publish(Subjects.LEARNING_OUTCOME.value, payload)
 
     def is_connected(self) -> bool:
-        """Check if event bus is connected"""
-        return self._connected
+        """Report remote connectivity, not local-delivery availability."""
+        return bool(self._connected and self.nc is not None and self.nc.is_connected)
 
 
 # Global event bus instance
@@ -409,6 +415,6 @@ async def get_event_bus() -> NATSEventBus:
 
     Use this in your code to access the event bus
     """
-    if not event_bus.is_connected():
+    if not event_bus._connect_attempted:
         await event_bus.connect()
     return event_bus

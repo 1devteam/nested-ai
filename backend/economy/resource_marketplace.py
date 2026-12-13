@@ -91,19 +91,17 @@ class ResourceMarketplace:
         Attempt to connect to Redis. Non-fatal — falls back to in-memory
         if connection fails.
         """
+        if self._redis_ready:
+            return
+        if self._redis is not None:
+            await self.close()
         if not _REDIS_AVAILABLE:
             logger.info("Economy: Redis package not installed — using in-memory storage")
             return
 
-        url = self._redis_url
-        if not url:
-            try:
-                from backend.core.config import get_settings
+        from backend.config.settings import settings
 
-                url = get_settings().redis_url
-            except Exception:
-                url = "redis://localhost:6379/0"
-
+        url = self._redis_url or settings.REDIS_URL
         try:
             self._redis = aioredis.from_url(
                 url,
@@ -114,19 +112,19 @@ class ResourceMarketplace:
             )
             await self._redis.ping()
             self._redis_ready = True
-            logger.info(f"Economy: Redis connected at {url}")
-        except Exception as exc:
-            logger.warning(f"Economy: Redis unavailable ({exc}) — using in-memory fallback")
-            self._redis = None
-            self._redis_ready = False
+            logger.info("Economy: Redis connected")
+        except BaseException as exc:
+            await self.close()
+            if not isinstance(exc, Exception):
+                raise
+            logger.warning("Economy: Redis unavailable — using in-memory storage")
 
     async def close(self) -> None:
-        """Close the Redis connection gracefully."""
-        if self._redis and self._redis_ready:
-            try:
-                await self._redis.aclose()
-            except Exception:
-                pass
+        """Release Redis even when initialization did not finish."""
+        self._redis_ready = False
+        if self._redis is not None:
+            await self._redis.aclose()
+            self._redis = None
 
     # ------------------------------------------------------------------
     # Internal Redis helpers

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "status": "active_process_requirement",
+  "effective_before": "SIM-04 qualification",
+  "parent": "0d0972d5f58535f69fa48d5e3acd58aebf577682",
+  "scope": "external simulation only",
+  "preserve": [
+    "simulations/shared/schema-v1.json",
+    "SIM-01 through SIM-03 historical receipts",
+    "original source-model runner and SIM-08 reconciliation"
+  ],
+  "resolution": [
+    "contract",
+    "component",
+    "interaction",
+    "system"
+  ],
+  "stages": [
+    {
+      "id": "COMPOSE-03",
+      "sections": [
+        "SIM-01",
+        "SIM-02",
+        "SIM-03"
+      ],
+      "required": [
+        "read full model and persistence interfaces",
+        "map every shared field, key, version, owner and consumer",
+        "select or build one canonical synthetic repository with explicit adapters",
+        "exercise admission, claim, cancellation, effect receipt, scheduled occurrence, projection in one state history",
+        "challenge SIM-03 open residuals"
+      ]
+    },
+    {
+      "id": "COMPOSE-04",
+      "sections": [
+        "SIM-01",
+        "SIM-02",
+        "SIM-03",
+        "SIM-04"
+      ],
+      "required": [
+        "trace workforce source and existing consumers",
+        "three prebuild reviews",
+        "compare candidate designs across at least 30 distinct local scenarios",
+        "execute cross-section cases on the same canonical repository",
+        "challenge dependencies, identities, predecessor proof, cancellation, child cap, replay and recovery",
+        "qualify with disposable PostgreSQL after mock convergence"
+      ]
+    },
+    {
+      "id": "COMPOSE-05",
+      "sections": [
+        "SIM-01",
+        "SIM-02",
+        "SIM-03",
+        "SIM-04",
+        "SIM-05"
+      ],
+      "required": [
+        "local design convergence",
+        "shared-state interaction qualification",
+        "prior invariant regression",
+        "fault and recovery challenge",
+        "versioned handoff"
+      ]
+    },
+    {
+      "id": "COMPOSE-06",
+      "sections": [
+        "SIM-01",
+        "SIM-02",
+        "SIM-03",
+        "SIM-04",
+        "SIM-05",
+        "SIM-06"
+      ],
+      "required": [
+        "local design convergence",
+        "shared-state interaction qualification",
+        "prior invariant regression",
+        "fault and recovery challenge",
+        "versioned handoff"
+      ]
+    },
+    {
+      "id": "COMPOSE-07",
+      "sections": [
+        "SIM-01",
+        "SIM-02",
+        "SIM-03",
+        "SIM-04",
+        "SIM-05",
+        "SIM-06",
+        "SIM-07"
+      ],
+      "required": [
+        "local design convergence",
+        "shared-state interaction qualification",
+        "prior invariant regression",
+        "fault and recovery challenge",
+        "versioned handoff"
+      ]
+    }
+  ],
+  "gates": {
+    "local": "all declared required local invariants pass",
+    "relational": "actual connected producer-consumer execution, no duplicated authoritative state",
+    "collective": "prior invariants remain passing in shared histories",
+    "evidence": "record deterministic seed, scenario, adapter revision, input, transition trace, state before/after, event and receipt IDs, expected and actual, first divergence, limitations",
+    "failure": "blocked or fail; no qualification when adapters, coverage or evidence missing",
+    "infrastructure": "mock evidence cannot be promoted to database or application-runtime evidence",
+    "authority": "no new runtime authority, paid effects or production changes; E0 independent"
+  },
+  "open_obligations": [
+    "SIM02-R01",
+    "SIM02-R02",
+    "SIM02-R03",
+    "SIM02-R04",
+    "SIM02-R05",
+    "SIM02-R06"
+  ],
+  "known_blockers": [
+    "SIM-01 and SIM-02 synthetic persistence stores are separate",
+    "SIM-03 candidate C is UNVERIFIED and has known readback-at-cap/pause and projection provenance residuals",
+    "SIM-08 indexes receipts rather than executing shared state",
+    "combined adapter implementation and actual qualification not yet completed"
+  ]
+}

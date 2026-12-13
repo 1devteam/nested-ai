@@ -1,0 +1,30 @@
+name: COMPOSE-03 structural challenge reproduction
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/design/compose03_pre03.mjs'
+      - 'simulations/design/sim03.mjs'
+      - '.github/workflows/compose03-pre03.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          mkdir -p evidence
+          node simulations/design/compose03_pre03.mjs > evidence/compose03-pre03.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose03-pre03
+          path: evidence/

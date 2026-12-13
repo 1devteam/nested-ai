@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "section_id": "SIM-03",
+  "status": "proposed_additive_extension",
+  "parent_qualification": "017f99f0f227114023d76e59eed72a97d99c1cf7",
+  "base_schema": "simulations/shared/schema-v1.json",
+  "entities": {
+    "schedule": {
+      "owner": "scheduler configuration",
+      "key": [
+        "tenant_id",
+        "schedule_id"
+      ],
+      "fields": [
+        "revision",
+        "principal_id",
+        "agent_id",
+        "intent_digest",
+        "trigger_spec",
+        "anchor_at",
+        "active",
+        "max_admitted_runs",
+        "catchup_policy"
+      ]
+    },
+    "schedule_occurrence": {
+      "owner": "scheduler occurrence and common admission transaction",
+      "key": [
+        "tenant_id",
+        "schedule_id",
+        "occurrence_id"
+      ],
+      "fields": [
+        "schedule_revision",
+        "kind",
+        "scheduled_at",
+        "manual_request_id",
+        "principal_id",
+        "intent_digest",
+        "command_id",
+        "admission_sequence",
+        "disposition"
+      ]
+    }
+  },
+  "references": {
+    "schedule_occurrence": [
+      "command",
+      "authorization",
+      "domain_event"
+    ],
+    "outcome": "Read canonical command state/version and evidence; no scheduler terminal writer."
+  },
+  "constraints": [
+    "Do not alter shared v1 entities or prior receipts",
+    "Explicit occurrence identity, no callback-time random UUID",
+    "One admitted occurrence links to one command",
+    "Cap and occurrence admission atomic; exact cap semantics provisional",
+    "Separate schedule management from existing admitted command cancellation"
+  ]
+}

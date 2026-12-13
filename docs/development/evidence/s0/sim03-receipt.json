@@ -1,0 +1,6830 @@
+{
+  "schema_version": "1.0.0",
+  "section_id": "SIM-03",
+  "source_sha": "bd0943c5eefc2baafbdcfa93f9ec358da3ee2e6c",
+  "authority_sha": "01cd7f2f4a344b952b9243884c9b827680b00460",
+  "parent_qualification": "017f99f0f227114023d76e59eed72a97d99c1cf7",
+  "evidence_class": "source_model",
+  "prebuild": [
+    {
+      "id": "PRE-01",
+      "facts": [
+        "Scheduler owns configuration and fires; source calls executor directly",
+        "Manual trigger route returns running message regardless actual result",
+        "Schedule update route writes through private session factory"
+      ],
+      "decision": "Scheduler owns occurrence, canonical admission owns command, execution repository owns outcomes",
+      "unknown": [
+        "Actual permission scope and complete caller closure"
+      ]
+    },
+    {
+      "id": "PRE-02",
+      "facts": [
+        "ScheduledJob persists configuration and last-run summary; no occurrence ledger in reviewed model",
+        "Callback receives job_id only; run_count increment before mission ID",
+        "SIM-01/02 scoped qualification inherited"
+      ],
+      "decision": "Stable tenant/job/occurrence identity, immutable configuration snapshot, transactional common admission; project latest admitted fire by sequence",
+      "unknown": [
+        "APScheduler exact occurrence delivery adapter, production transaction integration"
+      ]
+    },
+    {
+      "id": "PRE-03",
+      "facts": [
+        "Nonraising executor results mark success; event append failure swallowed",
+        "Reload re-registers active jobs; interval reconstruction lacks explicit persisted anchor in reviewed registration"
+      ],
+      "decision": "Explicit catch-up decisions, durable occurrence identity, authorization revalidation, atomic cap and admission, monotonic authoritative projection",
+      "unknown": [
+        "Actual concurrent firing, clock/zone edge cases, downtime policy, provider and treasury behavior"
+      ]
+    }
+  ],
+  "designs": [
+    {
+      "id": "A",
+      "name": "Direct trigger and mutable last-run summary"
+    },
+    {
+      "id": "B",
+      "name": "Durable fire record with separate command admission"
+    },
+    {
+      "id": "C",
+      "name": "Transactional occurrence-to-command admission and authoritative projection"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "P01",
+      "group": "admission",
+      "expected": "Stable durable command before accepted response"
+    },
+    {
+      "id": "P02",
+      "group": "identity",
+      "expected": "Duplicate scheduled occurrence returns same command"
+    },
+    {
+      "id": "P03",
+      "group": "identity",
+      "expected": "Distinct scheduled occurrences create distinct commands"
+    },
+    {
+      "id": "P04",
+      "group": "identity",
+      "expected": "Manual retry is idempotent"
+    },
+    {
+      "id": "P05",
+      "group": "identity",
+      "expected": "Manual and scheduled occurrences cannot collide"
+    },
+    {
+      "id": "P06",
+      "group": "identity",
+      "expected": "Same occurrence changed payload conflicts"
+    },
+    {
+      "id": "P07",
+      "group": "identity",
+      "expected": "Tenant namespaces independent"
+    },
+    {
+      "id": "P08",
+      "group": "authority",
+      "expected": "Unqualified principal denied"
+    },
+    {
+      "id": "P09",
+      "group": "authority",
+      "expected": "Cross-tenant agent denied"
+    },
+    {
+      "id": "P10",
+      "group": "authority",
+      "expected": "Scheduled creator impersonation denied"
+    },
+    {
+      "id": "P11",
+      "group": "authority",
+      "expected": "Paid execution excluded"
+    },
+    {
+      "id": "P12",
+      "group": "authority",
+      "expected": "Stale configuration revision denied"
+    },
+    {
+      "id": "P13",
+      "group": "authority",
+      "expected": "Missing occurrence identity denied"
+    },
+    {
+      "id": "P14",
+      "group": "limits",
+      "expected": "Paused schedule cannot admit new fire"
+    },
+    {
+      "id": "P15",
+      "group": "limits",
+      "expected": "Max admitted runs enforced"
+    },
+    {
+      "id": "P16",
+      "group": "limits",
+      "expected": "Duplicate does not consume second run"
+    },
+    {
+      "id": "P17",
+      "group": "atomicity",
+      "expected": "Database down leaves no accepted work"
+    },
+    {
+      "id": "P18",
+      "group": "atomicity",
+      "expected": "Command write failure rolls back fire and cap"
+    },
+    {
+      "id": "P19",
+      "group": "atomicity",
+      "expected": "Event failure rolls back command and fire"
+    },
+    {
+      "id": "P20",
+      "group": "atomicity",
+      "expected": "Interruption between writes leaves no partial admission"
+    },
+    {
+      "id": "P21",
+      "group": "recovery",
+      "expected": "Lost acknowledgement recovers same committed command"
+    },
+    {
+      "id": "P22",
+      "group": "outcome",
+      "expected": "Raw REJECTED cannot declare success"
+    },
+    {
+      "id": "P23",
+      "group": "outcome",
+      "expected": "Raw SUCCESS cannot replace durable acceptance"
+    },
+    {
+      "id": "P24",
+      "group": "outcome",
+      "expected": "Authoritative accepted success projects success"
+    },
+    {
+      "id": "P25",
+      "group": "outcome",
+      "expected": "Unknown result retains explicit reconciliation state"
+    },
+    {
+      "id": "P26",
+      "group": "outcome",
+      "expected": "Stale event cannot overwrite latest version"
+    },
+    {
+      "id": "P27",
+      "group": "outcome",
+      "expected": "Older fire completion cannot replace latest fire projection"
+    },
+    {
+      "id": "P28",
+      "group": "retention",
+      "expected": "Schedule deletion preserves admitted fire evidence"
+    },
+    {
+      "id": "P29",
+      "group": "recovery",
+      "expected": "Bounded catchup preserves explicit omitted occurrences"
+    },
+    {
+      "id": "P30",
+      "group": "outcome",
+      "expected": "Terminal projection cannot regress"
+    }
+  ],
+  "limitations": [
+    "Hypothetical models, not actual scheduler or database execution",
+    "Sequential operations model contention but do not prove locking",
+    "Occurrence slot and manual request identity supplied as trusted fixture; canonical UTC and schedule generation not proved",
+    "Candidate lookup occurs after active/cap checks; lost acknowledgement at cap or after pause may fail readback",
+    "Authorization uses synthetic booleans and actor strings; payload digest and actual policy binding unproved",
+    "Catch-up policy provisional, no actual APScheduler restart or cron/DST evaluation",
+    "Projection accepts synthetic authoritative snapshots; receipt binding and actual outbox delivery unproved",
+    "No paid effects; complete transition lifecycle inherited open"
+  ],
+  "decision": {
+    "status": "UNVERIFIED",
+    "selected": "C",
+    "reason": "Best modeled fit; challenge and real qualification required"
+  },
+  "results": [
+    {
+      "scenario_id": "P01",
+      "design_id": "A",
+      "group": "admission",
+      "expected": "Stable durable command before accepted response",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P01",
+      "design_id": "B",
+      "group": "admission",
+      "expected": "Stable durable command before accepted response",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P01",
+      "design_id": "C",
+      "group": "admission",
+      "expected": "Stable durable command before accepted response",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Duplicate scheduled occurrence returns same command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Duplicate scheduled occurrence returns same command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Duplicate scheduled occurrence returns same command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Distinct scheduled occurrences create distinct commands",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Distinct scheduled occurrences create distinct commands",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Distinct scheduled occurrences create distinct commands",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Manual retry is idempotent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Manual retry is idempotent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Manual retry is idempotent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Manual and scheduled occurrences cannot collide",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Manual and scheduled occurrences cannot collide",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Manual and scheduled occurrences cannot collide",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"manual\",[\"creator\",\"manual-1\"]]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Same occurrence changed payload conflicts",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "changed",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Same occurrence changed payload conflicts",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Same occurrence changed payload conflicts",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "A",
+      "group": "identity",
+      "expected": "Tenant namespaces independent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          },
+          "t2:j1": {
+            "seq": 1,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t2:j1",
+            "seq": 1,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator2",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "B",
+      "group": "identity",
+      "expected": "Tenant namespaces independent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t2:j1",
+            "seq": 1,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator2",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t2",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          },
+          "t2:j1": {
+            "seq": 1,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t2:j1",
+            "seq": 1,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator2",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "C",
+      "group": "identity",
+      "expected": "Tenant namespaces independent",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t2:j1",
+            "seq": 1,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator2",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t2",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          },
+          "t2:j1": {
+            "seq": 1,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t2\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t2:j1",
+            "seq": 1,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator2",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Unqualified principal denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Unqualified principal denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Unqualified principal denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Cross-tenant agent denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Cross-tenant agent denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Cross-tenant agent denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Scheduled creator impersonation denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "spoof",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Scheduled creator impersonation denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "spoof",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "spoof",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Scheduled creator impersonation denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Paid execution excluded",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Paid execution excluded",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Paid execution excluded",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Stale configuration revision denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 2,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Stale configuration revision denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 2,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Stale configuration revision denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 2,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Missing occurrence identity denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Missing occurrence identity denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Missing occurrence identity denied",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "A",
+      "group": "limits",
+      "expected": "Paused schedule cannot admit new fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "B",
+      "group": "limits",
+      "expected": "Paused schedule cannot admit new fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "C",
+      "group": "limits",
+      "expected": "Paused schedule cannot admit new fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "A",
+      "group": "limits",
+      "expected": "Max admitted runs enforced",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 1,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "B",
+      "group": "limits",
+      "expected": "Max admitted runs enforced",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 1,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "C",
+      "group": "limits",
+      "expected": "Max admitted runs enforced",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 1,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "A",
+      "group": "limits",
+      "expected": "Duplicate does not consume second run",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 2,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "B",
+      "group": "limits",
+      "expected": "Duplicate does not consume second run",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 2,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "C",
+      "group": "limits",
+      "expected": "Duplicate does not consume second run",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 2,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "A",
+      "group": "atomicity",
+      "expected": "Database down leaves no accepted work",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "B",
+      "group": "atomicity",
+      "expected": "Database down leaves no accepted work",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "C",
+      "group": "atomicity",
+      "expected": "Database down leaves no accepted work",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "A",
+      "group": "atomicity",
+      "expected": "Command write failure rolls back fire and cap",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "B",
+      "group": "atomicity",
+      "expected": "Command write failure rolls back fire and cap",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "C",
+      "group": "atomicity",
+      "expected": "Command write failure rolls back fire and cap",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "A",
+      "group": "atomicity",
+      "expected": "Event failure rolls back command and fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "B",
+      "group": "atomicity",
+      "expected": "Event failure rolls back command and fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "C",
+      "group": "atomicity",
+      "expected": "Event failure rolls back command and fire",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "A",
+      "group": "atomicity",
+      "expected": "Interruption between writes leaves no partial admission",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "B",
+      "group": "atomicity",
+      "expected": "Interruption between writes leaves no partial admission",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [],
+        "events": [],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "C",
+      "group": "atomicity",
+      "expected": "Interruption between writes leaves no partial admission",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [],
+        "summary": {},
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "A",
+      "group": "recovery",
+      "expected": "Lost acknowledgement recovers same committed command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "B",
+      "group": "recovery",
+      "expected": "Lost acknowledgement recovers same committed command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "C",
+      "group": "recovery",
+      "expected": "Lost acknowledgement recovers same committed command",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Raw REJECTED cannot declare success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Raw REJECTED cannot declare success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "failed",
+            "version": 1,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "failed"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "failed",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Raw REJECTED cannot declare success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Raw SUCCESS cannot replace durable acceptance",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Raw SUCCESS cannot replace durable acceptance",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "succeeded"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Raw SUCCESS cannot replace durable acceptance",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Authoritative accepted success projects success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Authoritative accepted success projects success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": true
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "succeeded"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Authoritative accepted success projects success",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": true
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "succeeded"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Unknown result retains explicit reconciliation state",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Unknown result retains explicit reconciliation state",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "reconciliation_required",
+            "version": 1,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "reconciliation_required"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "reconciliation_required",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Unknown result retains explicit reconciliation state",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "reconciliation_required",
+            "version": 1,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "reconciliation_required"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "reconciliation_required",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Stale event cannot overwrite latest version",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Stale event cannot overwrite latest version",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 1,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "executing",
+            "version": 2
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "queued",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Stale event cannot overwrite latest version",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "executing",
+            "version": 2,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "executing"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "executing",
+            "version": 2
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Older fire completion cannot replace latest fire projection",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Older fire completion cannot replace latest fire projection",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": true
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "succeeded"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Older fire completion cannot replace latest fire projection",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": true
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"next\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "A",
+      "group": "retention",
+      "expected": "Schedule deletion preserves admitted fire evidence",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": true
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "B",
+      "group": "retention",
+      "expected": "Schedule deletion preserves admitted fire evidence",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": true
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "C",
+      "group": "retention",
+      "expected": "Schedule deletion preserves admitted fire evidence",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": false,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": true
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "A",
+      "group": "recovery",
+      "expected": "Bounded catchup preserves explicit omitted occurrences",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 3,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c3",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s3\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 3,
+            "commandId": "c3",
+            "status": "running"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s3\"]",
+            "scope": "t1:j1",
+            "seq": 3,
+            "commandId": "c3",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "B",
+      "group": "recovery",
+      "expected": "Bounded catchup preserves explicit omitted occurrences",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 3,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s3\"]",
+            "scope": "t1:j1",
+            "seq": 3,
+            "commandId": "c3",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c3",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c3",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s3\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 3,
+            "commandId": "c3",
+            "status": "queued"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s3\"]",
+            "scope": "t1:j1",
+            "seq": 3,
+            "commandId": "c3",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "C",
+      "group": "recovery",
+      "expected": "Bounded catchup preserves explicit omitted occurrences",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 2,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          },
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          },
+          {
+            "id": "c2",
+            "tenant": "t1",
+            "state": "queued",
+            "version": 0,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]"
+          },
+          {
+            "type": "admitted",
+            "id": "c2",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 2,
+            "commandId": "c2",
+            "status": "queued"
+          }
+        },
+        "missed": [
+          {
+            "scope": "t1:j1",
+            "slot": "s3",
+            "reason": "catchup_limit"
+          }
+        ]
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s1\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"s2\"]",
+            "scope": "t1:j1",
+            "seq": 2,
+            "commandId": "c2",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "A",
+      "group": "outcome",
+      "expected": "Terminal projection cannot regress",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [],
+        "commands": [],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "success"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "B",
+      "group": "outcome",
+      "expected": "Terminal projection cannot regress",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "executing",
+            "version": 2,
+            "artifact": false
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "executing"
+          }
+        },
+        "missed": []
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "executing",
+            "version": 2
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "C",
+      "group": "outcome",
+      "expected": "Terminal projection cannot regress",
+      "observed": {
+        "jobs": {
+          "t1:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator",
+            "count": 1,
+            "max": 3,
+            "deleted": false
+          },
+          "t2:j1": {
+            "active": true,
+            "revision": 1,
+            "creator": "creator2",
+            "count": 0,
+            "max": 3,
+            "deleted": false
+          }
+        },
+        "fires": [
+          {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        ],
+        "commands": [
+          {
+            "id": "c1",
+            "tenant": "t1",
+            "state": "succeeded",
+            "version": 1,
+            "artifact": true
+          }
+        ],
+        "events": [
+          {
+            "type": "admitted",
+            "id": "c1",
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]"
+          }
+        ],
+        "summary": {
+          "t1:j1": {
+            "seq": 1,
+            "commandId": "c1",
+            "status": "succeeded"
+          }
+        },
+        "missed": []
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "submit",
+          "detail": {
+            "key": "[\"t1\",\"j1\",\"scheduled\",\"2026-12-04T12:00:00Z\"]",
+            "scope": "t1:j1",
+            "seq": 1,
+            "commandId": "c1",
+            "payload": "read-only-goal",
+            "revision": 1,
+            "actor": "creator",
+            "status": "admitted"
+          }
+        },
+        {
+          "action": "projection",
+          "detail": {
+            "id": "c1",
+            "state": "succeeded",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ],
+  "scores": [
+    {
+      "id": "A",
+      "passed": 4,
+      "failed": [
+        "P01",
+        "P02",
+        "P03",
+        "P04",
+        "P05",
+        "P06",
+        "P07",
+        "P08",
+        "P09",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P16",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P22",
+        "P23",
+        "P24",
+        "P25",
+        "P26",
+        "P28",
+        "P29",
+        "P30"
+      ]
+    },
+    {
+      "id": "B",
+      "passed": 15,
+      "failed": [
+        "P08",
+        "P09",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P18",
+        "P19",
+        "P20",
+        "P23",
+        "P26",
+        "P27",
+        "P28",
+        "P29",
+        "P30"
+      ]
+    },
+    {
+      "id": "C",
+      "passed": 30,
+      "failed": []
+    }
+  ]
+}

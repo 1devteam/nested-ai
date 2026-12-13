@@ -1,0 +1,217 @@
+{
+  "schema_version": "1.0.0",
+  "status": "proposed_shared_simulation_contract",
+  "scope": "external simulation only; not application schema or migration",
+  "source_authority": "01cd7f2f4a344b952b9243884c9b827680b00460",
+  "phases": [
+    "PRE-01",
+    "PRE-02",
+    "PRE-03",
+    "COMPARATIVE",
+    "CHALLENGE",
+    "QUALIFICATION",
+    "HANDOFF"
+  ],
+  "entities": {
+    "authorization": {
+      "owner": "existing governance",
+      "key": [
+        "tenant_id",
+        "authorization_id"
+      ],
+      "fields": [
+        "principal_id",
+        "intent_digest",
+        "policy_version",
+        "expires_at",
+        "scope"
+      ],
+      "introduced": "SIM-01"
+    },
+    "command": {
+      "owner": "canonical admission and execution repository",
+      "key": [
+        "tenant_id",
+        "command_id"
+      ],
+      "fields": [
+        "principal_id",
+        "intent_digest",
+        "idempotency_key",
+        "authorization_id",
+        "state",
+        "version"
+      ],
+      "introduced": "SIM-01"
+    },
+    "attempt": {
+      "owner": "execution repository",
+      "key": [
+        "tenant_id",
+        "command_id",
+        "generation"
+      ],
+      "fields": [
+        "worker_id",
+        "lease_until",
+        "attempt_id"
+      ],
+      "introduced": "SIM-01"
+    },
+    "effect_intent": {
+      "owner": "execution repository",
+      "key": [
+        "tenant_id",
+        "command_id",
+        "effect_id"
+      ],
+      "fields": [
+        "attempt_id",
+        "intent_digest",
+        "outcome"
+      ],
+      "introduced": "SIM-01"
+    },
+    "receipt": {
+      "owner": "execution repository with provider evidence",
+      "key": [
+        "tenant_id",
+        "receipt_id"
+      ],
+      "fields": [
+        "command_id",
+        "effect_id",
+        "content_digest",
+        "outcome",
+        "provenance"
+      ],
+      "introduced": "SIM-01"
+    },
+    "transition": {
+      "owner": "canonical execution repository",
+      "key": [
+        "tenant_id",
+        "command_id",
+        "transition_id"
+      ],
+      "fields": [
+        "expected_version",
+        "from_state",
+        "to_state",
+        "actor",
+        "attempt_id",
+        "reason",
+        "evidence_refs"
+      ],
+      "introduced": "SIM-02"
+    },
+    "cancellation_request": {
+      "owner": "canonical execution repository",
+      "key": [
+        "tenant_id",
+        "command_id",
+        "request_id"
+      ],
+      "fields": [
+        "principal_id",
+        "reason",
+        "requested_at",
+        "disposition"
+      ],
+      "introduced": "SIM-02"
+    },
+    "domain_event": {
+      "owner": "transactional event authority",
+      "key": [
+        "tenant_id",
+        "event_id"
+      ],
+      "fields": [
+        "command_id",
+        "aggregate_version",
+        "type",
+        "schema_version",
+        "causation_id"
+      ],
+      "introduced": "shared"
+    },
+    "observation": {
+      "owner": "independent observer",
+      "key": [
+        "observation_id"
+      ],
+      "fields": [
+        "source_ref",
+        "expected",
+        "actual",
+        "evidence_class",
+        "completeness"
+      ],
+      "introduced": "shared"
+    }
+  },
+  "state_vocabulary": {
+    "canonical": [
+      "queued",
+      "claimed",
+      "executing",
+      "awaiting_external",
+      "reconciliation_required",
+      "succeeded",
+      "failed",
+      "cancelled"
+    ],
+    "terminal": [
+      "succeeded",
+      "failed",
+      "cancelled"
+    ],
+    "orthogonal": [
+      "cancellation_requested",
+      "execution_phase",
+      "authorization_state",
+      "effect_outcome"
+    ],
+    "note": "SIM-01 running denotes active attempt; canonical split is additive candidate refinement. Do not rewrite historical receipts. Legacy projection is separate."
+  },
+  "receipt_envelope": {
+    "required": [
+      "schema_version",
+      "section_id",
+      "source_sha",
+      "authority_sha",
+      "parent_qualification",
+      "evidence_class",
+      "prebuild",
+      "designs",
+      "scenarios",
+      "results",
+      "limitations",
+      "decision"
+    ],
+    "result_required": [
+      "scenario_id",
+      "design_id",
+      "expected",
+      "observed",
+      "passed",
+      "trace"
+    ]
+  },
+  "compatibility": {
+    "rule": "Additive fields allowed; semantic change requires version increment, dependency review and explicit migration. Previously qualified evidence stays immutable.",
+    "qualification_statuses": [
+      "UNVERIFIED",
+      "SCOPED_PASS",
+      "FAIL",
+      "BLOCKED"
+    ],
+    "evidence_classes": [
+      "source_model",
+      "mock",
+      "disposable_postgresql",
+      "application_runtime",
+      "production_runtime"
+    ]
+  }
+}

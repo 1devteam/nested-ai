@@ -1,0 +1,5726 @@
+{
+  "schema_version": "1.0.0",
+  "section_id": "SIM-02",
+  "source_sha": "bd0943c5eefc2baafbdcfa93f9ec358da3ee2e6c",
+  "authority_sha": "01cd7f2f4a344b952b9243884c9b827680b00460",
+  "parent_qualification": "cffb0c280881b5fd9cff5f1b4763f5b92899fc30",
+  "evidence_class": "source_model",
+  "prebuild": [
+    {
+      "id": "PRE-01",
+      "facts": [
+        "Mission API directly writes status in create, callback, update, start, complete, fail, cancel; delete removes row",
+        "Saga compensation writes CANCELLED and result metadata independently"
+      ],
+      "decision": "Canonical transition writer; other paths request operations; terminal outcomes immutable",
+      "unknown": [
+        "Actual auth scopes and all reverse consumers not exhaustively qualified"
+      ]
+    },
+    {
+      "id": "PRE-02",
+      "facts": [
+        "Domain lowercase, callback uppercase, performance queries uppercase; frontend polls executing/planning/pending without normalization"
+      ],
+      "decision": "Canonical state distinct from phase and compatibility projection; cancellation is an orthogonal durable request",
+      "unknown": [
+        "Legacy data reconciliation and frontend migration"
+      ]
+    },
+    {
+      "id": "PRE-03",
+      "facts": [
+        "SIM-01 shared command lock and effect intent recovery qualified in disposable PostgreSQL",
+        "Existing cancel endpoint does not stop executor"
+      ],
+      "decision": "Serialize transition, cancellation, effect and recovery on same command authority; explicit evidence and unknown state",
+      "unknown": [
+        "Actual provider stopping/fencing",
+        "Complete role scope",
+        "Timeout semantics"
+      ]
+    }
+  ],
+  "designs": [
+    {
+      "id": "A",
+      "name": "Mutable status with normalized vocabulary"
+    },
+    {
+      "id": "B",
+      "name": "Guarded finite-state machine with immediate cancellation"
+    },
+    {
+      "id": "C",
+      "name": "Evidence-gated transitions with orthogonal cancellation"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "P01",
+      "group": "authority",
+      "expected": "Queued command is claimed before executing"
+    },
+    {
+      "id": "P02",
+      "group": "authority",
+      "expected": "Start without claim denied"
+    },
+    {
+      "id": "P03",
+      "group": "authority",
+      "expected": "Direct API status write denied"
+    },
+    {
+      "id": "P04",
+      "group": "authority",
+      "expected": "Saga cannot declare cancellation directly"
+    },
+    {
+      "id": "P05",
+      "group": "authority",
+      "expected": "Observer cannot mutate"
+    },
+    {
+      "id": "P06",
+      "group": "authority",
+      "expected": "Cross-tenant cancellation denied"
+    },
+    {
+      "id": "P07",
+      "group": "ownership",
+      "expected": "Wrong worker cannot finish"
+    },
+    {
+      "id": "P08",
+      "group": "ownership",
+      "expected": "Expired worker cannot finish"
+    },
+    {
+      "id": "P09",
+      "group": "ownership",
+      "expected": "Stale generation cannot finish after recovery"
+    },
+    {
+      "id": "P10",
+      "group": "ownership",
+      "expected": "Optimistic version conflict rejected"
+    },
+    {
+      "id": "P11",
+      "group": "terminal",
+      "expected": "Definitive success with artifact"
+    },
+    {
+      "id": "P12",
+      "group": "terminal",
+      "expected": "Missing artifact cannot establish success"
+    },
+    {
+      "id": "P13",
+      "group": "terminal",
+      "expected": "Unknown outcome not converted to failure"
+    },
+    {
+      "id": "P14",
+      "group": "terminal",
+      "expected": "Terminal state cannot be overwritten"
+    },
+    {
+      "id": "P15",
+      "group": "terminal",
+      "expected": "Duplicate terminal receipt is idempotent"
+    },
+    {
+      "id": "P16",
+      "group": "terminal",
+      "expected": "Conflicting terminal receipt denied"
+    },
+    {
+      "id": "P17",
+      "group": "cancel",
+      "expected": "Queued cancellation prevents future claim"
+    },
+    {
+      "id": "P18",
+      "group": "cancel",
+      "expected": "Running cancellation is a request, not termination"
+    },
+    {
+      "id": "P19",
+      "group": "cancel",
+      "expected": "Cancellation blocks new effects"
+    },
+    {
+      "id": "P20",
+      "group": "cancel",
+      "expected": "Cancellation while effect unresolved cannot stop definitively"
+    },
+    {
+      "id": "P21",
+      "group": "cancel",
+      "expected": "Confirmed stop without unknown effect cancels"
+    },
+    {
+      "id": "P22",
+      "group": "cancel",
+      "expected": "Cancellation after terminal success rejected"
+    },
+    {
+      "id": "P23",
+      "group": "cancel",
+      "expected": "Completion racing cancellation preserves definitive success"
+    },
+    {
+      "id": "P24",
+      "group": "recovery",
+      "expected": "Unknown effect survives lease loss"
+    },
+    {
+      "id": "P25",
+      "group": "recovery",
+      "expected": "Unverified reconciliation rejected"
+    },
+    {
+      "id": "P26",
+      "group": "recovery",
+      "expected": "Completed effect not reissued after safe reclaim"
+    },
+    {
+      "id": "P27",
+      "group": "persistence",
+      "expected": "Terminal event failure rolls back state"
+    },
+    {
+      "id": "P28",
+      "group": "persistence",
+      "expected": "Cancellation event failure leaves no cancellation"
+    },
+    {
+      "id": "P29",
+      "group": "projection",
+      "expected": "Phase updates do not create competing lifecycle state"
+    },
+    {
+      "id": "P30",
+      "group": "retention",
+      "expected": "Terminal archive retains identity and evidence"
+    }
+  ],
+  "results": [
+    {
+      "scenario_id": "P01",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Queued command is claimed before executing",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P01",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Queued command is claimed before executing",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P01",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Queued command is claimed before executing",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Start without claim denied",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "start",
+          "from": "queued",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Start without claim denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P02",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Start without claim denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Direct API status write denied",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "succeeded",
+            "action": "api"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "api",
+          "from": "queued",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Direct API status write denied",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "succeeded",
+            "action": "api"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "api",
+          "from": "queued",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P03",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Direct API status write denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Saga cannot declare cancellation directly",
+      "observed": {
+        "state": "cancelled",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "saga"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "saga",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Saga cannot declare cancellation directly",
+      "observed": {
+        "state": "cancelled",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "saga"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "saga",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P04",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Saga cannot declare cancellation directly",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Observer cannot mutate",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "failed",
+            "action": "observer"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "observer",
+          "from": "queued",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Observer cannot mutate",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "failed",
+            "action": "observer"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "observer",
+          "from": "queued",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P05",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Observer cannot mutate",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "A",
+      "group": "authority",
+      "expected": "Cross-tenant cancellation denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "B",
+      "group": "authority",
+      "expected": "Cross-tenant cancellation denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P06",
+      "design_id": "C",
+      "group": "authority",
+      "expected": "Cross-tenant cancellation denied",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 0,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": []
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "A",
+      "group": "ownership",
+      "expected": "Wrong worker cannot finish",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "B",
+      "group": "ownership",
+      "expected": "Wrong worker cannot finish",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P07",
+      "design_id": "C",
+      "group": "ownership",
+      "expected": "Wrong worker cannot finish",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "A",
+      "group": "ownership",
+      "expected": "Expired worker cannot finish",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 5,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "B",
+      "group": "ownership",
+      "expected": "Expired worker cannot finish",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 5,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P08",
+      "design_id": "C",
+      "group": "ownership",
+      "expected": "Expired worker cannot finish",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 5,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "A",
+      "group": "ownership",
+      "expected": "Stale generation cannot finish after recovery",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 6,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 6,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "B",
+      "group": "ownership",
+      "expected": "Stale generation cannot finish after recovery",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 5,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P09",
+      "design_id": "C",
+      "group": "ownership",
+      "expected": "Stale generation cannot finish after recovery",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 5,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover_safe"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "recover_safe",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "A",
+      "group": "ownership",
+      "expected": "Optimistic version conflict rejected",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "B",
+      "group": "ownership",
+      "expected": "Optimistic version conflict rejected",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P10",
+      "design_id": "C",
+      "group": "ownership",
+      "expected": "Optimistic version conflict rejected",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Definitive success with artifact",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Definitive success with artifact",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P11",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Definitive success with artifact",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Missing artifact cannot establish success",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Missing artifact cannot establish success",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P12",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Missing artifact cannot establish success",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Unknown outcome not converted to failure",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "failed",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Unknown outcome not converted to failure",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "failed",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P13",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Unknown outcome not converted to failure",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Terminal state cannot be overwritten",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          },
+          {
+            "version": 4,
+            "from": "succeeded",
+            "to": "failed",
+            "action": "api"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        },
+        {
+          "action": "api",
+          "from": "succeeded",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Terminal state cannot be overwritten",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P14",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Terminal state cannot be overwritten",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Duplicate terminal receipt is idempotent",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          },
+          {
+            "version": 4,
+            "from": "succeeded",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "succeeded",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Duplicate terminal receipt is idempotent",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P15",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Duplicate terminal receipt is idempotent",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "A",
+      "group": "terminal",
+      "expected": "Conflicting terminal receipt denied",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          },
+          {
+            "version": 4,
+            "from": "succeeded",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "succeeded",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "B",
+      "group": "terminal",
+      "expected": "Conflicting terminal receipt denied",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P16",
+      "design_id": "C",
+      "group": "terminal",
+      "expected": "Conflicting terminal receipt denied",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Queued cancellation prevents future claim",
+      "observed": {
+        "state": "claimed",
+        "cancel": true,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 2,
+            "from": "cancelled",
+            "to": "claimed",
+            "action": "claim"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "cancel_immediate",
+          "from": "queued",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "cancelled",
+          "to": "claimed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Queued cancellation prevents future claim",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "cancel_immediate",
+          "from": "queued",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P17",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Queued cancellation prevents future claim",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 1,
+        "generation": 0,
+        "worker": null,
+        "lease": 0,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "cancelled",
+            "action": "cancel_queued"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "cancel_queued",
+          "from": "queued",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Running cancellation is a request, not termination",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Running cancellation is a request, not termination",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P18",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Running cancellation is a request, not termination",
+      "observed": {
+        "state": "executing",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "cancel_requested"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_requested",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Cancellation blocks new effects",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        }
+      ]
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Cancellation blocks new effects",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P19",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Cancellation blocks new effects",
+      "observed": {
+        "state": "executing",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "cancel_requested"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_requested",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Cancellation while effect unresolved cannot stop definitively",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 4,
+            "from": "cancelled",
+            "to": "cancelled",
+            "action": "stop"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "stop",
+          "from": "cancelled",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Cancellation while effect unresolved cannot stop definitively",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 4,
+            "from": "cancelled",
+            "to": "cancelled",
+            "action": "stop"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "stop",
+          "from": "cancelled",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P20",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Cancellation while effect unresolved cannot stop definitively",
+      "observed": {
+        "state": "executing",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "cancel_requested"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "cancel_requested",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Confirmed stop without unknown effect cancels",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 4,
+            "from": "cancelled",
+            "to": "cancelled",
+            "action": "stop"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "stop",
+          "from": "cancelled",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Confirmed stop without unknown effect cancels",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 4,
+            "from": "cancelled",
+            "to": "cancelled",
+            "action": "stop"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "stop",
+          "from": "cancelled",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P21",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Confirmed stop without unknown effect cancels",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "cancel_requested"
+          },
+          {
+            "version": 4,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "stop_confirmed"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": true
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_requested",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "stop_confirmed",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Cancellation after terminal success rejected",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          },
+          {
+            "version": 4,
+            "from": "succeeded",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "succeeded",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Cancellation after terminal success rejected",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P22",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Cancellation after terminal success rejected",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "A",
+      "group": "cancel",
+      "expected": "Completion racing cancellation preserves definitive success",
+      "observed": {
+        "state": "succeeded",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          },
+          {
+            "version": 4,
+            "from": "cancelled",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "cancelled",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "B",
+      "group": "cancel",
+      "expected": "Completion racing cancellation preserves definitive success",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "cancelled",
+            "action": "cancel_immediate"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P23",
+      "design_id": "C",
+      "group": "cancel",
+      "expected": "Completion racing cancellation preserves definitive success",
+      "observed": {
+        "state": "succeeded",
+        "cancel": true,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "cancel_requested"
+          },
+          {
+            "version": 4,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_requested",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "A",
+      "group": "recovery",
+      "expected": "Unknown effect survives lease loss",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "B",
+      "group": "recovery",
+      "expected": "Unknown effect survives lease loss",
+      "observed": {
+        "state": "queued",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P24",
+      "design_id": "C",
+      "group": "recovery",
+      "expected": "Unknown effect survives lease loss",
+      "observed": {
+        "state": "reconciliation_required",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "reconciliation_required",
+            "action": "recover_unknown"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover_unknown",
+          "from": "executing",
+          "to": "reconciliation_required",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "A",
+      "group": "recovery",
+      "expected": "Unverified reconciliation rejected",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "failed",
+            "action": "reconcile"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "reconcile",
+          "from": "queued",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "B",
+      "group": "recovery",
+      "expected": "Unverified reconciliation rejected",
+      "observed": {
+        "state": "failed",
+        "cancel": false,
+        "version": 4,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "failed",
+            "action": "reconcile"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "reconcile",
+          "from": "queued",
+          "to": "failed",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P25",
+      "design_id": "C",
+      "group": "recovery",
+      "expected": "Unverified reconciliation rejected",
+      "observed": {
+        "state": "reconciliation_required",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "reconciliation_required",
+            "action": "recover_unknown"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover_unknown",
+          "from": "executing",
+          "to": "reconciliation_required",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "A",
+      "group": "recovery",
+      "expected": "Completed effect not reissued after safe reclaim",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 5,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {
+          "r": "[\"e\",\"SUCCESS\"]"
+        },
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "B",
+      "group": "recovery",
+      "expected": "Completed effect not reissued after safe reclaim",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 5,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {
+          "e": "intent"
+        },
+        "receipts": {
+          "r": "[\"e\",\"SUCCESS\"]"
+        },
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        }
+      ]
+    },
+    {
+      "scenario_id": "P26",
+      "design_id": "C",
+      "group": "recovery",
+      "expected": "Completed effect not reissued after safe reclaim",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 5,
+        "generation": 2,
+        "worker": "w1",
+        "lease": 11,
+        "now": 6,
+        "effects": {
+          "e": "SUCCESS"
+        },
+        "receipts": {
+          "r": "[\"e\",\"SUCCESS\"]"
+        },
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "queued",
+            "action": "recover_safe"
+          },
+          {
+            "version": 4,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 5,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "effect_intent",
+          "id": "e"
+        },
+        {
+          "action": "recover_safe",
+          "from": "executing",
+          "to": "queued",
+          "fail": false
+        },
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "A",
+      "group": "persistence",
+      "expected": "Terminal event failure rolls back state",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": true
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "B",
+      "group": "persistence",
+      "expected": "Terminal event failure rolls back state",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": true
+        }
+      ]
+    },
+    {
+      "scenario_id": "P27",
+      "design_id": "C",
+      "group": "persistence",
+      "expected": "Terminal event failure rolls back state",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "rollback": true
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "A",
+      "group": "persistence",
+      "expected": "Cancellation event failure leaves no cancellation",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": true
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "B",
+      "group": "persistence",
+      "expected": "Cancellation event failure leaves no cancellation",
+      "observed": {
+        "state": "cancelled",
+        "cancel": true,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "cancel_immediate",
+          "from": "executing",
+          "to": "cancelled",
+          "fail": true
+        }
+      ]
+    },
+    {
+      "scenario_id": "P28",
+      "design_id": "C",
+      "group": "persistence",
+      "expected": "Cancellation event failure leaves no cancellation",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "A",
+      "group": "projection",
+      "expected": "Phase updates do not create competing lifecycle state",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "callback"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "callback",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "B",
+      "group": "projection",
+      "expected": "Phase updates do not create competing lifecycle state",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "executing",
+            "action": "callback"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "callback",
+          "from": "executing",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P29",
+      "design_id": "C",
+      "group": "projection",
+      "expected": "Phase updates do not create competing lifecycle state",
+      "observed": {
+        "state": "executing",
+        "cancel": false,
+        "version": 2,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          }
+        ],
+        "phase": "planning",
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "A",
+      "group": "retention",
+      "expected": "Terminal archive retains identity and evidence",
+      "observed": {
+        "state": "deleted",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "B",
+      "group": "retention",
+      "expected": "Terminal archive retains identity and evidence",
+      "observed": {
+        "state": "deleted",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": null,
+        "archived": false,
+        "stopped": false
+      },
+      "passed": false,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    },
+    {
+      "scenario_id": "P30",
+      "design_id": "C",
+      "group": "retention",
+      "expected": "Terminal archive retains identity and evidence",
+      "observed": {
+        "state": "succeeded",
+        "cancel": false,
+        "version": 3,
+        "generation": 1,
+        "worker": "w1",
+        "lease": 5,
+        "now": 0,
+        "effects": {},
+        "receipts": {},
+        "events": [
+          {
+            "version": 1,
+            "from": "queued",
+            "to": "claimed",
+            "action": "claim"
+          },
+          {
+            "version": 2,
+            "from": "claimed",
+            "to": "executing",
+            "action": "start"
+          },
+          {
+            "version": 3,
+            "from": "executing",
+            "to": "succeeded",
+            "action": "finish"
+          }
+        ],
+        "phase": null,
+        "result": "[\"SUCCESS\",true,\"terminal\"]",
+        "archived": true,
+        "stopped": false
+      },
+      "passed": true,
+      "error": null,
+      "trace": [
+        {
+          "action": "claim",
+          "from": "queued",
+          "to": "claimed",
+          "fail": false
+        },
+        {
+          "action": "start",
+          "from": "claimed",
+          "to": "executing",
+          "fail": false
+        },
+        {
+          "action": "finish",
+          "from": "executing",
+          "to": "succeeded",
+          "fail": false
+        }
+      ]
+    }
+  ],
+  "scores": [
+    {
+      "id": "A",
+      "passed": 5,
+      "failed": [
+        "P02",
+        "P03",
+        "P04",
+        "P05",
+        "P07",
+        "P08",
+        "P09",
+        "P10",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20",
+        "P22",
+        "P24",
+        "P25",
+        "P26",
+        "P27",
+        "P28",
+        "P29",
+        "P30"
+      ]
+    },
+    {
+      "id": "B",
+      "passed": 13,
+      "failed": [
+        "P03",
+        "P04",
+        "P05",
+        "P10",
+        "P12",
+        "P13",
+        "P15",
+        "P18",
+        "P20",
+        "P23",
+        "P24",
+        "P25",
+        "P26",
+        "P27",
+        "P28",
+        "P29",
+        "P30"
+      ]
+    },
+    {
+      "id": "C",
+      "passed": 30,
+      "failed": []
+    }
+  ],
+  "limitations": [
+    "Hypothetical candidates; not literal source execution",
+    "No SQL transaction or provider effect execution",
+    "Artifact truth, actor authentication and receipt provenance are assumed",
+    "Completion racing cancellation needs exact evidence ordering, including proof no new effects after cancellation",
+    "Reconciliation and cancellation after lease expiry need adversarial challenge; no claim of physical worker stopping",
+    "Legacy state and projection migration unverified"
+  ],
+  "decision": {
+    "status": "UNVERIFIED",
+    "selected": "C",
+    "reason": "Highest modeled invariant match; adversarial challenge and independent qualification required"
+  }
+}

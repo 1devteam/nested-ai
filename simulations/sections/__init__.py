@@ -1,0 +1,1 @@
+"""Independent source-model sections."""

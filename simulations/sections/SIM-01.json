@@ -1,0 +1,91 @@
+[
+  {
+    "id": "A01",
+    "kind": "direct",
+    "description": "executor absent before admission",
+    "inputs": {
+      "available": false,
+      "dispatch": false
+    },
+    "expected": "refused_503_no_commit",
+    "basis": "T01 reproduced; route:118–315"
+  },
+  {
+    "id": "A02",
+    "kind": "direct",
+    "description": "executor lost after commit; DB writable",
+    "inputs": {
+      "available": true,
+      "dispatch": false
+    },
+    "expected": "failed",
+    "basis": "T01 derived timing case; DB write assumed possible"
+  },
+  {
+    "id": "A03",
+    "kind": "direct",
+    "description": "normal successful callback",
+    "inputs": {
+      "available": true,
+      "dispatch": true,
+      "outcome": "SUCCESS"
+    },
+    "expected": "completed",
+    "basis": "EX03; executor return and callback; no actual mission success assumed"
+  },
+  {
+    "id": "A04",
+    "kind": "direct",
+    "description": "guardian rejection callback",
+    "inputs": {
+      "available": true,
+      "dispatch": true,
+      "outcome": "REJECTED"
+    },
+    "expected": "failed_with_reason",
+    "basis": "EX03; rejection mapped to failed in existing enum"
+  },
+  {
+    "id": "A05",
+    "kind": "direct",
+    "description": "executor error callback",
+    "inputs": {
+      "available": true,
+      "dispatch": true,
+      "outcome": "ERROR"
+    },
+    "expected": "failed",
+    "basis": "EX03; executor ERROR result with FAILED callback"
+  },
+  {
+    "id": "A06",
+    "kind": "direct",
+    "description": "post-admission dependency and DB loss",
+    "inputs": {
+      "available": true,
+      "dispatch": false,
+      "db": false
+    },
+    "expected": "recoverable_durable_command",
+    "basis": "N06; crash/recovery target not implemented"
+  },
+  {
+    "id": "A07",
+    "kind": "direct",
+    "description": "process crash between commit and dispatch",
+    "inputs": {
+      "available": true,
+      "crash": true
+    },
+    "expected": "recoverable_durable_command",
+    "basis": "N06; hypothetical timing, no crash reproduction"
+  },
+  {
+    "id": "A08",
+    "kind": "duplicate",
+    "description": "same logical client request retried",
+    "inputs": {},
+    "expected": "same_logical_id",
+    "basis": "C03/N06; UUID generation, no idempotency key shown"
+  }
+]

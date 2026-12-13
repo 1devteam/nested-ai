@@ -1,0 +1,50 @@
+name: COMPOSE-04 exact admission scope qualification
+on:
+  pull_request:
+    branches: [evidence/s0-baseline]
+    paths:
+      - 'simulations/**'
+      - '.github/workflows/compose04-admission.yml'
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: compose03
+          POSTGRES_PASSWORD: disposable-only
+          POSTGRES_DB: compose03_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U compose03 -d compose03_disposable"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      COMPOSE03_TEST_DSN: postgresql://compose03:disposable-only@127.0.0.1:5432/compose03_disposable
+      SUBJECT_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SUBJECT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'psycopg[binary]==3.2.13'
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          python -m pip freeze --all > evidence/dependencies.txt
+          python simulations/compose04_admission_challenge.py --output evidence/admission.json | tee evidence/admission.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose04-admission
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
