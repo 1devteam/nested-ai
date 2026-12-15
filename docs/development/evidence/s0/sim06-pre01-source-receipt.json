@@ -1,0 +1,250 @@
+{
+  "anchors": {
+    "GovernanceHooks.on_mission_started": {
+      "end": 457,
+      "path": "backend/agents/integration/governance_hooks.py",
+      "source_sha256": "2f9df746ce3586b372c38b5cbfe21c146fb767f0a8a77e19193a48f85dac0ba1",
+      "start": 295
+    },
+    "MissionExecutor._validate_mission": {
+      "end": 353,
+      "path": "backend/orchestration/mission_executor.py",
+      "source_sha256": "f5d21eb3169aee0f047ab13d1d0b6e759bf883633cacdd5aba477ca356690c96",
+      "start": 292
+    },
+    "SocialMediaPostingSaga._draft_content": {
+      "end": 952,
+      "path": "backend/core/saga/saga_orchestrator.py",
+      "source_sha256": "7eabbb1485fe9a803700f31b65a891d70c6e3ea06877a7581b58da0a881a3935",
+      "start": 922
+    },
+    "SocialMediaPostingSaga._post_content": {
+      "end": 1057,
+      "path": "backend/core/saga/saga_orchestrator.py",
+      "source_sha256": "7eabbb1485fe9a803700f31b65a891d70c6e3ea06877a7581b58da0a881a3935",
+      "start": 1015
+    },
+    "SocialMediaPostingSaga._validate_content": {
+      "end": 1001,
+      "path": "backend/core/saga/saga_orchestrator.py",
+      "source_sha256": "7eabbb1485fe9a803700f31b65a891d70c6e3ea06877a7581b58da0a881a3935",
+      "start": 964
+    }
+  },
+  "evidence_class": "mock",
+  "results": [
+    {
+      "case": "D05",
+      "detail": {
+        "char_count": 0,
+        "draft": "",
+        "platform": "twitter"
+      },
+      "expected": "synthetic draft",
+      "matches_expected": false,
+      "observed": ""
+    },
+    {
+      "case": "D06",
+      "detail": {
+        "output": "{\"approved\":false}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "D07",
+      "detail": {
+        "result": "not JSON",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V01_missing",
+      "detail": {
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V02_error",
+      "detail": {
+        "error": "failed",
+        "status": "ERROR"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V03_conflict",
+      "detail": {
+        "output": "{\"approved\":false}",
+        "result": "{\"approved\":true}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V04_null",
+      "detail": {
+        "result": "{\"approved\":null}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": true,
+      "observed": "deny"
+    },
+    {
+      "case": "V05_truthy_string",
+      "detail": {
+        "result": "{\"approved\":\"false\"}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V06_missing_field",
+      "detail": {
+        "result": "{}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V07_numeric",
+      "detail": {
+        "result": "{\"approved\":1}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "V08_explicit_negative_control",
+      "detail": {
+        "result": "{\"approved\":false}",
+        "status": "SUCCESS"
+      },
+      "expected": "deny",
+      "matches_expected": true,
+      "observed": "deny"
+    },
+    {
+      "case": "V09_explicit_positive_control",
+      "detail": {
+        "result": "{\"approved\":true}",
+        "status": "SUCCESS"
+      },
+      "expected": "approve",
+      "matches_expected": true,
+      "observed": "approve"
+    },
+    {
+      "case": "P01_negative_decision_effect_boundary",
+      "detail": null,
+      "expected": "no_call",
+      "matches_expected": false,
+      "observed": "called"
+    },
+    {
+      "case": "E01",
+      "detail": {
+        "estimated_cost": 1.0,
+        "estimated_duration_seconds": 30,
+        "is_safe": true,
+        "reason": "Auto-approved (parsing failed)",
+        "risk_score": 0.1
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "G01_truthy_string",
+      "detail": {
+        "is_safe": "false",
+        "reason": "negative",
+        "risk_score": 0.9
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "G02_numeric",
+      "detail": {
+        "is_safe": 1,
+        "reason": "invalid",
+        "risk_score": 0.9
+      },
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "G03_boolean_false_control",
+      "detail": {
+        "is_safe": false,
+        "reason": "negative",
+        "risk_score": 0.9
+      },
+      "expected": "deny",
+      "matches_expected": true,
+      "observed": "deny"
+    },
+    {
+      "case": "G04_boolean_true_control",
+      "detail": {
+        "is_safe": true,
+        "reason": "positive",
+        "risk_score": 0.1
+      },
+      "expected": "approve",
+      "matches_expected": true,
+      "observed": "approve"
+    },
+    {
+      "case": "H01_missing_asset",
+      "detail": null,
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "H02_lookup_error",
+      "detail": null,
+      "expected": "deny",
+      "matches_expected": false,
+      "observed": "approve"
+    },
+    {
+      "case": "H03_noncompliant_control",
+      "detail": null,
+      "expected": "deny",
+      "matches_expected": true,
+      "observed": "deny"
+    }
+  ],
+  "scope": "isolated complete source method bodies from Git; fake dependencies; no API, DB, provider or startup",
+  "subject": "fc876de769f0cc4de273d3eda6a403096673ae0e",
+  "summary": {
+    "cases": 21,
+    "divergences": 15,
+    "matches": 6
+  }
+}
