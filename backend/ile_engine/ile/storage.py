@@ -3,6 +3,7 @@
 The store persists evidence only. It does not evaluate, promote, or activate
 understanding; callers pass a snapshot to ILE's single induction owner.
 """
+
 from __future__ import annotations
 
 import json
@@ -83,8 +84,8 @@ class SQLiteObservationStore:
                     "BEGIN SELECT RAISE(ABORT, 'observation history is append-only'); END"
                 )
             connection.execute(
-                "INSERT OR IGNORE INTO ile_metadata(key, value) "
-                "VALUES ('schema_version', ?)", (_SCHEMA_VERSION,)
+                "INSERT OR IGNORE INTO ile_metadata(key, value) " "VALUES ('schema_version', ?)",
+                (_SCHEMA_VERSION,),
             )
             version = connection.execute(
                 "SELECT value FROM ile_metadata WHERE key = 'schema_version'"
@@ -95,12 +96,14 @@ class SQLiteObservationStore:
     @staticmethod
     def _snapshot(connection: sqlite3.Connection) -> ObservationLedger:
         """Read and validate a canonical ledger snapshot inside a transaction."""
-        payloads = [json.loads(bytes(row[0])) for row in connection.execute(
-            "SELECT payload FROM ile_observations ORDER BY sequence"
-        )]
-        withdrawn = [row[0] for row in connection.execute(
-            "SELECT identity FROM ile_withdrawals ORDER BY sequence"
-        )]
+        payloads = [
+            json.loads(bytes(row[0]))
+            for row in connection.execute("SELECT payload FROM ile_observations ORDER BY sequence")
+        ]
+        withdrawn = [
+            row[0]
+            for row in connection.execute("SELECT identity FROM ile_withdrawals ORDER BY sequence")
+        ]
         raw = json.dumps(
             {"observations": payloads, "withdrawn": withdrawn},
             sort_keys=True,
@@ -122,7 +125,7 @@ class SQLiteObservationStore:
             updated = current.append_frame(rows)
             if len(updated.encode()) > 2_000_000:
                 raise ValueError("observation ledger size bound exceeded")
-            for observation in updated.observations[len(current.observations):]:
+            for observation in updated.observations[len(current.observations) :]:
                 connection.execute(
                     "INSERT INTO ile_observations(identity, payload) VALUES (?, ?)",
                     (observation.identity, observation.encode()),
@@ -137,7 +140,5 @@ class SQLiteObservationStore:
             updated = current.withdraw(identity)
             if len(updated.encode()) > 2_000_000:
                 raise ValueError("observation ledger size bound exceeded")
-            connection.execute(
-                "INSERT INTO ile_withdrawals(identity) VALUES (?)", (identity,)
-            )
+            connection.execute("INSERT INTO ile_withdrawals(identity) VALUES (?)", (identity,))
             return updated

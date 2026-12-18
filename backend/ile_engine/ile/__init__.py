@@ -3,7 +3,12 @@
 from .observations import Observation, ObservationLedger
 from .induction import InductionPolicy, InductionResult, Relation, RelationRule, induce_relations
 from .storage import SQLiteObservationStore
-from .runtime import AsyncILELearningRuntime, AsyncObservationStore, ILELearningRuntime, RuntimeResult
+from .runtime import (
+    AsyncILELearningRuntime,
+    AsyncObservationStore,
+    ILELearningRuntime,
+    RuntimeResult,
+)
 
 __all__ = [
     "Observation",

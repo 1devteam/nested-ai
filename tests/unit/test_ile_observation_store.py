@@ -1,4 +1,5 @@
 """Unit tests for Nested's tenant-scoped ILE persistence adapter."""
+
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -70,9 +71,9 @@ async def test_runtime_persists_composition_and_withdrawal_by_tenant(ile_databas
 
     reopened = AsyncILELearningRuntime(SQLAlchemyObservationStore(factory, "tenant-a"))
     assert (await reopened.current()).induction.find(composed) is not None
-    assert (await AsyncILELearningRuntime(
-        SQLAlchemyObservationStore(factory, "tenant-b")
-    ).current()).ledger.observations == ()
+    assert (
+        await AsyncILELearningRuntime(SQLAlchemyObservationStore(factory, "tenant-b")).current()
+    ).ledger.observations == ()
 
     corrected = await reopened.withdraw("a1")
     assert corrected.induction.find(composed) is None

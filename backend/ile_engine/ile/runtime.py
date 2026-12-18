@@ -1,4 +1,5 @@
 """Native ILE runtime entry point for durable observation and induction."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -48,8 +49,9 @@ class ILELearningRuntime:
     authenticate producer claims or activate a changed language resource.
     """
 
-    def __init__(self, store: SQLiteObservationStore,
-                 policy: InductionPolicy = InductionPolicy()) -> None:
+    def __init__(
+        self, store: SQLiteObservationStore, policy: InductionPolicy = InductionPolicy()
+    ) -> None:
         if not isinstance(store, SQLiteObservationStore):
             raise TypeError("store must be a SQLiteObservationStore")
         if not isinstance(policy, InductionPolicy):
@@ -82,10 +84,13 @@ class AsyncILELearningRuntime:
     verified and authorized.
     """
 
-    def __init__(self, store: AsyncObservationStore,
-                 policy: InductionPolicy = InductionPolicy()) -> None:
-        if any(not iscoroutinefunction(getattr(store, method, None))
-               for method in ("append_frame", "withdraw", "snapshot")):
+    def __init__(
+        self, store: AsyncObservationStore, policy: InductionPolicy = InductionPolicy()
+    ) -> None:
+        if any(
+            not iscoroutinefunction(getattr(store, method, None))
+            for method in ("append_frame", "withdraw", "snapshot")
+        ):
             raise TypeError("store must implement the async observation store contract")
         if not isinstance(policy, InductionPolicy):
             raise TypeError("policy must be an InductionPolicy")

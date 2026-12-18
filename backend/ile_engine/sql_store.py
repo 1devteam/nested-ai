@@ -1,4 +1,5 @@
 """Tenant-scoped SQLAlchemy adapter for ILE's async evidence-store contract."""
+
 from __future__ import annotations
 
 import json
@@ -76,7 +77,7 @@ class SQLAlchemyObservationStore:
                 updated = current.append_frame(rows)
                 if len(updated.encode()) > _MAX_LEDGER_BYTES:
                     raise ValueError("observation ledger size bound exceeded")
-                additions = updated.observations[len(current.observations):]
+                additions = updated.observations[len(current.observations) :]
                 session.add_all(
                     [
                         ILEObservationRecord(
@@ -104,8 +105,6 @@ class SQLAlchemyObservationStore:
                 updated = current.withdraw(identity)
                 if len(updated.encode()) > _MAX_LEDGER_BYTES:
                     raise ValueError("observation ledger size bound exceeded")
-                session.add(
-                    ILEObservationWithdrawal(tenant_id=self._tenant_id, identity=identity)
-                )
+                session.add(ILEObservationWithdrawal(tenant_id=self._tenant_id, identity=identity))
                 await session.flush()
                 return updated

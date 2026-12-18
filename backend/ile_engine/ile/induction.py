@@ -1,4 +1,5 @@
 """Deterministic relational induction over ILE's interconnected observations."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -39,12 +40,20 @@ class InductionPolicy:
             raise ValueError("invalid induction resource bounds")
         if type(self.max_rule_work) is not int or not 1 <= self.max_rule_work <= 10_000_000:
             raise ValueError("invalid rule discovery work bound")
-        if (type(self.max_induction_work) is not int
-                or not 1 <= self.max_induction_work <= 50_000_000):
+        if (
+            type(self.max_induction_work) is not int
+            or not 1 <= self.max_induction_work <= 50_000_000
+        ):
             raise ValueError("invalid total induction work bound")
-        if min(self.recursive_min_evidence_groups, self.recursive_min_contexts,
-               self.recursive_min_origins,
-               self.recursive_min_utilizations) < 0:
+        if (
+            min(
+                self.recursive_min_evidence_groups,
+                self.recursive_min_contexts,
+                self.recursive_min_origins,
+                self.recursive_min_utilizations,
+            )
+            < 0
+        ):
             raise ValueError("reinforcement limits must be nonnegative")
 
 
@@ -123,8 +132,9 @@ class _SupportIndex:
                 key = (row.subject, row.relationship, row.object)
                 self.successful_uses.setdefault(key, set()).add(row.evidence_group)
 
-    def profile(self, relation: Relation, lineage: tuple[str, ...],
-                budget: _WorkBudget) -> SupportProfile:
+    def profile(
+        self, relation: Relation, lineage: tuple[str, ...], budget: _WorkBudget
+    ) -> SupportProfile:
         groups: set[str] = set()
         contexts: set[str] = set()
         origins: set[str] = set()
@@ -141,17 +151,24 @@ class _SupportIndex:
         uses_key = (relation.subject, relation.predicate, relation.object)
         uses = self.successful_uses.get(uses_key, set())
         budget.charge(len(uses) + len(groups) + len(contexts) + len(origins) + 1)
-        return SupportProfile(tuple(sorted(groups)), tuple(sorted(contexts)),
-                              tuple(sorted(origins)), tuple(sorted(uses)))
+        return SupportProfile(
+            tuple(sorted(groups)),
+            tuple(sorted(contexts)),
+            tuple(sorted(origins)),
+            tuple(sorted(uses)),
+        )
 
 
 class _RuleWorkExhausted(Exception):
     """Incomplete discovery cannot establish a rule."""
 
 
-def _learn_relation_rules(active: tuple[Observation, ...], blocked: set[Relation],
-                          policy: InductionPolicy, budget: _WorkBudget
-                          ) -> tuple[RelationRule, ...]:
+def _learn_relation_rules(
+    active: tuple[Observation, ...],
+    blocked: set[Relation],
+    policy: InductionPolicy,
+    budget: _WorkBudget,
+) -> tuple[RelationRule, ...]:
     """Find repeated same-endpoint path/label pairs within evidence groups.
 
     Each evidence group is evaluated separately, so edges from unrelated
@@ -194,8 +211,13 @@ def _learn_relation_rules(active: tuple[Observation, ...], blocked: set[Relation
             endpoints.setdefault((relation.subject, relation.object), []).append(relation)
 
         for source in sorted(outgoing):
-            def visit(current: str, path: tuple[str, ...], used: frozenset[str],
-                      path_relations: tuple[Relation, ...]) -> None:
+
+            def visit(
+                current: str,
+                path: tuple[str, ...],
+                used: frozenset[str],
+                path_relations: tuple[Relation, ...],
+            ) -> None:
                 charge()
                 if len(path) >= 2:
                     for alias in endpoints.get((source, current), ()):
@@ -205,10 +227,13 @@ def _learn_relation_rules(active: tuple[Observation, ...], blocked: set[Relation
                         rule_key = (path, alias.path[0])
                         outputs_by_path.setdefault(path, set()).add(alias.path[0])
                         contribution = candidates.setdefault(rule_key, {}).setdefault(group, set())
-                        charge(sum(len(direct_rows[relation]) for relation in path_relations)
-                               + len(direct_rows[alias]))
-                        evidence_rows = [row for relation in path_relations
-                                         for row in direct_rows[relation]]
+                        charge(
+                            sum(len(direct_rows[relation]) for relation in path_relations)
+                            + len(direct_rows[alias])
+                        )
+                        evidence_rows = [
+                            row for relation in path_relations for row in direct_rows[relation]
+                        ]
                         evidence_rows.extend(direct_rows[alias])
                         contribution.update(row.identity for row in evidence_rows)
 
@@ -219,8 +244,12 @@ def _learn_relation_rules(active: tuple[Observation, ...], blocked: set[Relation
                     if relation.object in used:
                         continue
                     next_path = path + relation.path
-                    visit(relation.object, next_path, used | {relation.object},
-                          path_relations + (relation,))
+                    visit(
+                        relation.object,
+                        next_path,
+                        used | {relation.object},
+                        path_relations + (relation,),
+                    )
 
             visit(source, (), frozenset({source}), ())
 
@@ -234,27 +263,34 @@ def _learn_relation_rules(active: tuple[Observation, ...], blocked: set[Relation
             continue
         dependency_count = sum(len(ids) for ids in contributions.values())
         charge(dependency_count * max(1, dependency_count.bit_length()))
-        dependencies = tuple(sorted({identity for ids in contributions.values() for identity in ids}))
+        dependencies = tuple(
+            sorted({identity for ids in contributions.values() for identity in ids})
+        )
         charge(len(dependencies))
         rows = [by_identity[identity] for identity in dependencies]
         groups = tuple(sorted(contributions))
         charge(len(rows) + len(contributions))
         contexts = tuple(sorted({tag for row in rows for tag in row.context}))
         origins = tuple(sorted({row.origin for row in rows}))
-        if (len(contexts) < policy.recursive_min_contexts
-                or len(origins) < policy.recursive_min_origins):
+        if (
+            len(contexts) < policy.recursive_min_contexts
+            or len(origins) < policy.recursive_min_origins
+        ):
             continue
-        learned.append(RelationRule(
-            path,
-            output,
-            SupportProfile(groups, contexts, origins, ()),
-            dependencies,
-        ))
+        learned.append(
+            RelationRule(
+                path,
+                output,
+                SupportProfile(groups, contexts, origins, ()),
+                dependencies,
+            )
+        )
     return tuple(learned)
 
 
-def induce_relations(ledger: ObservationLedger,
-                     policy: InductionPolicy = InductionPolicy()) -> InductionResult:
+def induce_relations(
+    ledger: ObservationLedger, policy: InductionPolicy = InductionPolicy()
+) -> InductionResult:
     """Compose directly observed relations into bounded, replayable hypotheses.
 
     A repeated mechanism report within one evidence group contributes one support
@@ -297,8 +333,11 @@ def induce_relations(ledger: ObservationLedger,
             if row.polarity in ("supports", "refutes"):
                 facts.setdefault(relation, set()).add(row.identity)
 
-        blocked = {relation for relation, signs in polarity.items()
-                   if "supports" in signs and "refutes" in signs}
+        blocked = {
+            relation
+            for relation, signs in polarity.items()
+            if "supports" in signs and "refutes" in signs
+        }
         blocked.update(relation for relation, signs in polarity.items() if "refutes" in signs)
         facts = {relation: ids for relation, ids in facts.items() if relation not in blocked}
         if len(facts) > policy.max_hypotheses:
@@ -326,12 +365,13 @@ def induce_relations(ledger: ObservationLedger,
         # This becomes the preservation baseline for every later cutoff.
         safe_hypotheses = direct_hypotheses
         safe_support = direct_support
-        relations = {relation: set(hypothesis.dependencies)
-                     for relation, hypothesis in direct_hypotheses.items()}
+        relations = {
+            relation: set(hypothesis.dependencies)
+            for relation, hypothesis in direct_hypotheses.items()
+        }
         depths = {relation: 0 for relation in relations}
     except _InductionWorkExhausted:
-        return InductionResult(tuple(safe_hypotheses.values()), contradicted,
-                               True, (), budget.used)
+        return InductionResult(tuple(safe_hypotheses.values()), contradicted, True, (), budget.used)
 
     discovery_incomplete = False
     try:
@@ -369,8 +409,9 @@ def induce_relations(ledger: ObservationLedger,
                             continue
                         # Reuse requires complete support already committed in
                         # an earlier phase or composition round.
-                        recursive_parents = [parent for parent in (left, right)
-                                             if depths[parent] > 0]
+                        recursive_parents = [
+                            parent for parent in (left, right) if depths[parent] > 0
+                        ]
                         eligible = True
                         for parent in recursive_parents:
                             profile = safe_support[parent]
@@ -413,7 +454,8 @@ def induce_relations(ledger: ObservationLedger,
                     depths[relation] = depth
                     safe_support[relation] = profile
                     safe_hypotheses[relation] = Hypothesis(
-                        relation, depth, tuple(sorted(identities)), profile)
+                        relation, depth, tuple(sorted(identities)), profile
+                    )
 
                 # Rule outputs are staged separately so a budget cutoff cannot
                 # leave partially updated lineage on an existing hypothesis.
@@ -426,7 +468,9 @@ def induce_relations(ledger: ObservationLedger,
                         budget.charge()
                         if len(source.path) < 2 or source.path != rule.source_path:
                             continue
-                        candidate = Relation(source.subject, (rule.result_predicate,), source.object)
+                        candidate = Relation(
+                            source.subject, (rule.result_predicate,), source.object
+                        )
                         if candidate in blocked:
                             continue
                         if candidate in rule_updates:
@@ -436,8 +480,10 @@ def induce_relations(ledger: ObservationLedger,
                         else:
                             lineage, depth = set(), depths[source]
                             new_rule_relations += 1
-                        if candidate not in relations and len(relations) + new_rule_relations \
-                                >= policy.max_hypotheses:
+                        if (
+                            candidate not in relations
+                            and len(relations) + new_rule_relations >= policy.max_hypotheses
+                        ):
                             truncated = True
                             cap_reached = True
                             break
@@ -460,7 +506,8 @@ def induce_relations(ledger: ObservationLedger,
                     depths[relation] = depth
                     safe_support[relation] = profile
                     safe_hypotheses[relation] = Hypothesis(
-                        relation, depth, tuple(sorted(identities)), profile)
+                        relation, depth, tuple(sorted(identities)), profile
+                    )
                 if truncated:
                     break
         except _InductionWorkExhausted:
@@ -468,5 +515,10 @@ def induce_relations(ledger: ObservationLedger,
             # batch and expose the work cutoff explicitly.
             truncated = True
 
-    return InductionResult(tuple(safe_hypotheses.values()), contradicted,
-                           truncated or discovery_incomplete, rules, budget.used)
+    return InductionResult(
+        tuple(safe_hypotheses.values()),
+        contradicted,
+        truncated or discovery_incomplete,
+        rules,
+        budget.used,
+    )

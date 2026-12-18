@@ -3,6 +3,7 @@
 Evidence-group identifiers express producer-declared correlation. They are not
 authentication, proof of independence, or a trust score.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -32,8 +33,15 @@ class Observation:
     kind: Kind = "relation"
 
     def __post_init__(self) -> None:
-        for name in ("identity", "event", "evidence_group", "origin", "subject",
-                     "relationship", "object"):
+        for name in (
+            "identity",
+            "event",
+            "evidence_group",
+            "origin",
+            "subject",
+            "relationship",
+            "object",
+        ):
             value = getattr(self, name)
             if type(value) is not str or not value or len(value) > 256:
                 raise ValueError(f"invalid observation {name}")
@@ -45,8 +53,10 @@ class Observation:
             raise ValueError("invalid observation kind")
         for name in ("context", "dependencies", "contradictions"):
             values = getattr(self, name)
-            if type(values) is not tuple or len(values) > 64 or any(
-                type(value) is not str or not value or len(value) > 256 for value in values
+            if (
+                type(values) is not tuple
+                or len(values) > 64
+                or any(type(value) is not str or not value or len(value) > 256 for value in values)
             ):
                 raise ValueError(f"invalid observation {name}")
             if len(set(values)) != len(values):
@@ -57,11 +67,19 @@ class Observation:
     def as_dict(self) -> dict[str, object]:
         """Return the canonical JSON-compatible representation."""
         return {
-            "identity": self.identity, "event": self.event, "evidence_group": self.evidence_group,
-            "origin": self.origin, "subject": self.subject, "relationship": self.relationship,
-            "object": self.object, "context": list(self.context), "outcome": self.outcome,
-            "dependencies": list(self.dependencies), "contradictions": list(self.contradictions),
-            "polarity": self.polarity, "kind": self.kind,
+            "identity": self.identity,
+            "event": self.event,
+            "evidence_group": self.evidence_group,
+            "origin": self.origin,
+            "subject": self.subject,
+            "relationship": self.relationship,
+            "object": self.object,
+            "context": list(self.context),
+            "outcome": self.outcome,
+            "dependencies": list(self.dependencies),
+            "contradictions": list(self.contradictions),
+            "polarity": self.polarity,
+            "kind": self.kind,
         }
 
     def encode(self) -> bytes:
@@ -104,8 +122,10 @@ class ObservationLedger:
         pending = list(rows)
         result = self
         while pending:
-            ready = next((row for row in pending
-                          if set(row.dependencies + row.contradictions) <= known), None)
+            ready = next(
+                (row for row in pending if set(row.dependencies + row.contradictions) <= known),
+                None,
+            )
             if ready is None:
                 raise ValueError("frame contains unknown references or a dependency cycle")
             result = result.append(ready)
@@ -115,7 +135,9 @@ class ObservationLedger:
 
     def withdraw(self, identity: str) -> ObservationLedger:
         """Append a correction marker; evidence history itself is retained."""
-        if identity in self.withdrawn or not any(row.identity == identity for row in self.observations):
+        if identity in self.withdrawn or not any(
+            row.identity == identity for row in self.observations
+        ):
             raise ValueError("unknown or already withdrawn evidence")
         return replace(self, withdrawn=self.withdrawn + (identity,))
 
@@ -124,10 +146,14 @@ class ObservationLedger:
         return tuple(row for row in self.observations if row.identity not in withdrawn)
 
     def encode(self) -> bytes:
-        return json.dumps({
-            "observations": [row.as_dict() for row in self.observations],
-            "withdrawn": list(self.withdrawn),
-        }, sort_keys=True, separators=(",", ":")).encode()
+        return json.dumps(
+            {
+                "observations": [row.as_dict() for row in self.observations],
+                "withdrawn": list(self.withdrawn),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
 
     @classmethod
     def replay(cls, raw: bytes) -> ObservationLedger:
@@ -139,8 +165,19 @@ class ObservationLedger:
         ledger = cls()
         for item in data["observations"]:
             if type(item) is not dict or set(item) != {
-                "identity", "event", "evidence_group", "origin", "subject", "relationship",
-                "object", "context", "outcome", "dependencies", "contradictions", "polarity", "kind"
+                "identity",
+                "event",
+                "evidence_group",
+                "origin",
+                "subject",
+                "relationship",
+                "object",
+                "context",
+                "outcome",
+                "dependencies",
+                "contradictions",
+                "polarity",
+                "kind",
             }:
                 raise ValueError("invalid observation schema")
             for name in ("context", "dependencies", "contradictions"):
