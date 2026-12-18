@@ -19,6 +19,7 @@ from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.factory.agent_factory import AgentFactory
 from backend.agents.integration.governance_hooks import governance_hooks
 from backend.agents.governance import assemble_prompt
+from backend.ile_engine.language import prepare_work_language
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import TYPE_CHECKING
 
@@ -138,7 +139,13 @@ class MissionExecutor:
 
                 # Phase 1: Guardian validates the mission
                 await self._update_status(mission_id, "RUNNING", step="validation")
-                validation_result = await self._validate_mission(mission_id, goal, tenant_id)
+                language = await prepare_work_language(
+                    goal, consumer="mission", tenant_id=tenant_id, operation_id=mission_id
+                )
+                language_context = language.prompt_context() if language else ""
+                validation_result = await self._validate_mission(
+                    mission_id, goal, tenant_id, language_context=language_context
+                )
                 # Note: plan is created in Phase 2; agent_id is extracted below.
 
                 if not validation_result["is_safe"]:
@@ -164,7 +171,9 @@ class MissionExecutor:
 
                 # Phase 2: Commander analyzes and plans
                 await self._update_status(mission_id, "RUNNING", step="planning")
-                plan = await self._create_execution_plan(mission_id, goal, tenant_id, budget)
+                plan = await self._create_execution_plan(
+                    mission_id, goal, tenant_id, budget, language_context=language_context
+                )
 
                 # Update status to RUNNING with complexity
                 get_metrics().record_mission_start(complexity=plan.get("complexity", "unknown"))
@@ -289,7 +298,9 @@ class MissionExecutor:
 
                 return {"mission_id": mission_id, "status": "ERROR", "error": str(e)}
 
-    async def _validate_mission(self, mission_id: str, goal: str, tenant_id: str) -> Dict[str, Any]:
+    async def _validate_mission(
+        self, mission_id: str, goal: str, tenant_id: str, *, language_context: str = ""
+    ) -> Dict[str, Any]:
         """Guardian validates mission safety"""
         with tracer.start_as_current_span("guardian_validate"):
             get_metrics().record_agent_invocation("guardian", "gpt-4-turbo")
@@ -305,7 +316,7 @@ class MissionExecutor:
             system_prompt = assemble_prompt(guardian_role)
 
             user_prompt = (
-                f"Mission Goal: {goal}\n\n"
+                f"Mission Goal: {goal}\n{language_context}\n"
                 "Analyze this mission for:\n"
                 "1. Safety risks (harmful content, illegal activities, privacy violations)\n"
                 "2. Resource requirements (computational cost, time estimate)\n"
@@ -353,7 +364,13 @@ class MissionExecutor:
             return result
 
     async def _create_execution_plan(
-        self, mission_id: str, goal: str, tenant_id: str, budget: Optional[float]
+        self,
+        mission_id: str,
+        goal: str,
+        tenant_id: str,
+        budget: Optional[float],
+        *,
+        language_context: str = "",
     ) -> Dict[str, Any]:
         """Commander creates execution plan"""
         with tracer.start_as_current_span("commander_plan"):
@@ -370,7 +387,7 @@ class MissionExecutor:
 
             budget_str = str(budget) if budget else "unlimited"
             user_prompt = (
-                f"Mission Goal: {goal}\n"
+                f"Mission Goal: {goal}\n{language_context}"
                 f"Available Budget: {budget_str} credits\n\n"
                 "Create an execution plan:\n"
                 "1. Break down the goal into steps\n"

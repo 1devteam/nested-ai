@@ -1,0 +1,148 @@
+"""Host bridge for pinned ILE interpretation and work expression.
+
+No execution, approval, knowledge activation, or work-outcome feedback occurs here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from dataclasses import dataclass
+from functools import lru_cache
+from hashlib import sha256
+import json
+import logging
+from uuid import uuid4
+
+from backend.ile_engine.ile import AsyncILELearningRuntime, Observation
+from backend.ile_engine.ile.linguistic.english_support import EnglishSupport
+from backend.ile_engine.ile.linguistic.linguistic_resources import ResourceSnapshot
+from backend.ile_engine.ile.linguistic.structural_reconciliation import ReconciledCooperation
+from backend.ile_engine.sql_store import SQLAlchemyObservationStore
+
+logger = logging.getLogger(__name__)
+_RESOURCE_DIGEST = "c71c319732f320c6e649637bf63d95e01948fe26d0f9853b2a1341ef1034b7ec"
+
+
+@dataclass(frozen=True)
+class WorkLanguage:
+    """One reciprocal interpretation/expression, bound to its source and resource."""
+
+    source: str
+    directive: str | None
+    issues: tuple[str, ...]
+    generation: str
+    operations: tuple[tuple[str, str, str, int], ...]
+
+    def prompt_context(self) -> str:
+        """Supplement the unchanged host input only when ILE resolved its scope."""
+        if self.directive is None:
+            return ""
+        return (
+            "\nILE bounded interpretation (supplementary; "
+            "original objective remains authoritative): " + self.directive + "\n"
+        )
+
+    def observation_frame(self, consumer: str, operation_id: str) -> tuple[Observation, ...]:
+        """Record neutral mechanism utilization, never assert the meaning is true.
+
+        Hash the original source rather than copying arbitrary user text into the
+        observation store. The host operation locator and resource generation
+        retain correlation; counters describe actual mechanism calls.
+        """
+        event = f"language:{uuid4().hex}"
+        origin = f"nested:{consumer}"
+        subject = sha256(self.source.encode("utf-8")).hexdigest()
+        context = (self.generation, operation_id)
+        mechanisms = []
+        for i, (name, direction, status, count) in enumerate(self.operations):
+            mechanisms.append(
+                Observation(
+                    identity=f"{event}:{i}",
+                    event=event,
+                    evidence_group=event,
+                    origin=origin,
+                    subject=subject,
+                    relationship=f"{name}:{direction}",
+                    object=status,
+                    context=context,
+                    outcome=json.dumps({"count": count}),
+                )
+            )
+        collective = Observation(
+            identity=f"{event}:collective",
+            event=event,
+            evidence_group=event,
+            origin=origin,
+            subject=subject,
+            relationship="reciprocal_expression",
+            object="resolved" if self.directive is not None else "unresolved",
+            context=context,
+            outcome=json.dumps({"issues": self.issues}),
+            dependencies=tuple(row.identity for row in mechanisms),
+        )
+        return (*mechanisms, collective)
+
+
+@lru_cache(maxsize=1)
+def _snapshot() -> ResourceSnapshot:
+    """Cache only the immutable pinned language resource, never user state."""
+    snapshot = ResourceSnapshot.load()
+    if snapshot.digest != _RESOURCE_DIGEST:
+        raise ValueError("ILE resource differs from the integrated generation")
+    return snapshot
+
+
+def interpret_for_work(source: str, consumer: str) -> WorkLanguage:
+    """Use the same mechanism instances for interpretation and work expression."""
+    snapshot = _snapshot()
+    support = None
+    try:
+        if len(source) <= 500:
+            try:
+                support = EnglishSupport()
+            except OSError:
+                # Advisory spelling is optional outside the packaged runtime.
+                logger.warning("ILE native English advisory support unavailable")
+        engine = ReconciledCooperation(snapshot, support)
+        meaning = engine.interpret(source)
+        directive = engine.produce(meaning, consumer)
+        counts = Counter(
+            (row["mechanism"], row["direction"], row["status"]) for row in engine.trace
+        )
+        counts.update(
+            ("spelling", "advisory", row.get("status", "observed")) for row in engine.support_trace
+        )
+        operations = tuple((*key, count) for key, count in sorted(counts.items()))
+        return WorkLanguage(source, directive, meaning.issues, snapshot.digest, operations)
+    finally:
+        if support is not None:
+            support.close()
+
+
+async def prepare_work_language(
+    source: str, *, consumer: str, tenant_id: str, operation_id: str
+) -> WorkLanguage | None:
+    """Invoke ILE on the actual host work path and observe its own operations.
+
+    This connects only the mechanism observations to the existing tenant store.
+    An unsupported interpretation or unavailable observer does not grant or
+    deny work; Nested's existing owners retain those decisions.
+    """
+    if not isinstance(source, str):
+        return None
+    try:
+        language = await asyncio.to_thread(interpret_for_work, source, consumer)
+    except (OSError, ValueError, RuntimeError):
+        logger.warning("ILE language preparation unavailable")
+        return None
+    try:
+        from backend.database.session import AsyncSessionLocal
+
+        runtime = AsyncILELearningRuntime(SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id))
+        await runtime.observe(language.observation_frame(consumer, operation_id))
+    except Exception as exc:
+        # An unavailable/full ledger must not change host authorization or results.
+        # Do not include SQL parameters or user input in operational logging.
+        logger.warning("ILE mechanism observation unavailable: %s", type(exc).__name__)
+    return language

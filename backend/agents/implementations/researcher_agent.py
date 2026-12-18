@@ -16,6 +16,7 @@ from backend.agents.workflows.reasoning_graph import ReasoningWorkflow
 from backend.agents.tools.tool_registry import get_tool_registry
 from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.implementations.compliance_wrapper import ComplianceAwareMixin
+from backend.ile_engine.language import prepare_work_language
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ class ResearcherAgent(ComplianceAwareMixin):
                 model=(self.llm.model_name if hasattr(self.llm, "model_name") else "unknown"),
             )
 
+            language = await prepare_work_language(
+                query, consumer="researcher", tenant_id=self.tenant_id, operation_id=self.agent_id
+            )
+            language_context = language.prompt_context() if language else ""
+
             # Step 1: Conduct initial web search (with compliance)
             search_results = await self._execute_tool_with_compliance(
                 tool_name="web_search",
@@ -94,7 +100,9 @@ class ResearcherAgent(ComplianceAwareMixin):
                 }
 
             # Step 2: Analyze and synthesize findings
-            synthesis_prompt = self._build_synthesis_prompt(query, search_results)
+            synthesis_prompt = self._build_synthesis_prompt(
+                query, search_results, language_context=language_context
+            )
 
             # Use reasoning workflow for deep analysis
             if depth == "deep":
@@ -144,7 +152,9 @@ class ResearcherAgent(ComplianceAwareMixin):
         )
         return assemble_prompt(role_prompt)
 
-    def _build_synthesis_prompt(self, query: str, search_results: Dict[str, Any]) -> str:
+    def _build_synthesis_prompt(
+        self, query: str, search_results: Dict[str, Any], *, language_context: str = ""
+    ) -> str:
         """Build a prompt for synthesizing search results."""
         sources_text = "\n\n".join(
             [
@@ -154,7 +164,7 @@ class ResearcherAgent(ComplianceAwareMixin):
         )
 
         return f"""Research Query: {query}
-
+{language_context}
 Sources:
 {sources_text}
 
