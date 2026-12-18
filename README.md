@@ -60,3 +60,8 @@ Start with the [documentation index](docs/README.md), including the [architectur
 Never commit `.env`, API keys, tokens, or production credentials. Review authentication, authorization, network exposure, and service configuration before deployment.
 
 The existing repository documentation describes the project as **proprietary**; no open-source license grant is asserted here.
+
+
+## ILE integration
+
+Nested's tenant-scoped durable observation and induction foundation is documented in [`docs/NESTED-ILE-INTEGRATION.md`](docs/NESTED-ILE-INTEGRATION.md). It does not yet learn from mission outcomes; that requires a separately traced and verified host evidence producer.

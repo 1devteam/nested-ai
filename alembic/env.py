@@ -19,6 +19,7 @@ from backend.config.settings import settings
 
 # Import all models to ensure they're registered with Base.metadata
 from backend.database import models  # noqa: F401
+from backend.ile_engine import models as ile_models  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config
