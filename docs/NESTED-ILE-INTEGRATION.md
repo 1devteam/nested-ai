@@ -1,0 +1,63 @@
+# Nested ILE integration
+
+## Source and contract
+
+ILE is integrated at commit `eb4334df37ed232b2d8d02dde2d6f2163d51be43` on
+Nested PR #30, based on `d00604ed474b545318f49e516ff1ab9d8f65230a`. The
+[Nested–ILE Structural Reconciliation Register](https://docs.google.com/document/d/1V2Qpysv4jXVxcQNsI1GEqzgzqa4A3O24MKDYOQvPPoo/edit)
+and the [Forward Contract Engineering Register](https://docs.google.com/document/d/1eqiKWunXwGBNAHmJSNGw_N5cuGweDuyZfsQw66sIxU8/edit)
+retain the system ownership and traced language surfaces. ILE owns its
+reciprocal language and induction mechanisms; Nested retains mission admission,
+governance, execution, state, tool and economy ownership.
+
+## Realized source
+
+- The native ILE observation ledger and single induction owner remain in
+  `backend/ile_engine/ile/`. Observation and withdrawal rows are tenant scoped.
+  Frames are validated and persisted atomically. History is append-only.
+- `backend/ile_engine/ile/linguistic/` contains the pinned ILE reciprocal
+  interpretation, expression and resource mechanisms, with the source
+  translation details in `UPSTREAM.md`. The same lexical, quantity,
+  geographic and restriction instances handle both directions.
+- `backend/ile_engine/language.py` adapts the native composition to the existing
+  host. Each interaction gets its own mechanism instances and a pinned
+  immutable resource. Native spelling support is advisory. Unsupported scope
+  produces no directive; the original text is never rewritten.
+- `MissionExecutor.execute_mission` invokes ILE once before the existing
+  Guardian and Commander methods. Both receive the same bounded expression
+  as supplementary context alongside the original objective. The existing
+  execution, planning fallback, and agent selection interfaces retain the
+  original goal.
+- `ResearcherAgent.execute` invokes the same composition for direct and
+  mission-dispatched research. The governed tool query and provider response
+  remain unchanged. The work synthesis consumer receives the bounded
+  expression alongside the original query.
+- Actual mechanism operation counts are persisted as neutral ILE observations
+  via the existing async runtime and tenant-bound SQLAlchemy observation store,
+  with one correlated collective observation. The resource digest, host operation
+  identity and source hash retain correlation without copying arbitrary user
+  text into the ledger. This is operational observation, not work-result feedback.
+  An unavailable or full ledger is reported in logs and is not a new authorization
+  or execution gate.
+
+## Unchanged boundaries and remaining source work
+
+No new feedback loop, host governance owner, evaluation authority, or automatic
+activation mechanism is introduced. Work outcomes, model output and caller claims
+are not admitted as semantic support. The bounded ILE language resource is not a
+general-purpose natural language engine. Unrecognized objectives continue through
+Nested's existing path unchanged.
+
+The existing findings renderer is present as ILE source; generic web search
+results lack its typed category/city/identity contract, so they are not coerced
+into findings. Other traced language edges (workforce, scheduler-specific payloads,
+reasoning steps, developer and analyst, revenue, external communications) and
+resource acquisition/activation have not been realized in this pass. Scheduler and
+workforce calls that already traverse MissionExecutor reach the mission seam.
+
+The native observation ledger has the upstream 4096-row and 2 MB bounds.
+Continued high-volume durable observation needs capacity/lifecycle work; this
+change does not silently discard historical evidence or assert indefinite storage.
+Native dictionary ABI is included in both Dockerfiles; a Docker image has not
+been built locally. Broader live host and deployment verification remains separate
+from these source-level tests.
