@@ -32,6 +32,19 @@ governance, execution, state, tool and economy ownership.
   mission-dispatched research. The governed tool query and provider response
   remain unchanged. The work synthesis consumer receives the bounded
   expression alongside the original query.
+- Standard mission execution and individual swarm workers invoke the same
+  composition for their assigned step and retain mission identity, charging,
+  original step text, execution ownership and result shape.
+- Specialized researcher, analyst and developer reasoning workflows bind the
+  existing tenant at construction. The executor node interprets each planner
+  step (excluding only a numbered list prefix) on every actual execution,
+  including retries. A unique reasoning-run locator correlates the neutral
+  frames. The raw plan, graph transitions and returned result remain unchanged.
+  Unscoped workflow instances retain their original behavior without observation.
+- Developer code generation consumes a bounded expression of its specification
+  when available. The original specification and generated code remain unchanged
+  in the governed Python tool contract. Code, errors and model results are not
+  recast as semantic knowledge.
 - Actual mechanism operation counts are persisted as neutral ILE observations
   via the existing async runtime and tenant-bound SQLAlchemy observation store,
   with one correlated collective observation. The resource digest, host operation
@@ -51,8 +64,10 @@ Nested's existing path unchanged.
 The existing findings renderer is present as ILE source; generic web search
 results lack its typed category/city/identity contract, so they are not coerced
 into findings. Other traced language edges (workforce, scheduler-specific payloads,
-reasoning steps, developer and analyst, revenue, external communications) and
-resource acquisition/activation have not been realized in this pass. Scheduler and
+analyst-specific objectives, revenue, external communications) and resource
+acquisition/activation remain. Analyst mode selectors and raw data are not
+interpreted as objectives; developer debug/review/test code stays outside the
+bounded natural-language grammar. Scheduler and
 workforce calls that already traverse MissionExecutor reach the mission seam.
 
 The native observation ledger has the upstream 4096-row and 2 MB bounds.

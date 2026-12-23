@@ -228,3 +228,105 @@ def test_findings_consumer_uses_same_pinned_mechanisms():
     assert ("b", "out_of_scope") in result.rejected
     assert "Do not contact anyone." in result.text
     assert "not independently verified" in result.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lane", ["standard", "swarm"])
+async def test_mission_step_consumers_preserve_host_contract(language_store, monkeypatch, lane):
+    """Real execution methods consume ILE without replacing actions or result types."""
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(return_value=SimpleNamespace(content="worker result"))
+    service = MagicMock()
+    service.get_llm_by_model.return_value = llm
+    marketplace = AsyncMock()
+    monkeypatch.setattr(mission_module, "tracer", MagicMock())
+    executor = mission_module.MissionExecutor(marketplace, AsyncMock(), service)
+    run = executor._execute_with_agents if lane == "standard" else executor._execute_with_swarm
+    result = await run("mission-a", {"steps": [SOURCE]}, "tenant-a")
+    assert result["status"] == "SUCCESS"
+    assert result["output"] == "worker result"
+    assert result["cost"] == (1.0 if lane == "standard" else 0.5)
+    prompt = llm.ainvoke.await_args.args[0][-1].content
+    assert prompt.startswith(SOURCE)
+    assert DIRECTIVE in prompt
+    assert marketplace.charge.await_count == 1
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    expected = "nested:mission_step" if lane == "standard" else "nested:swarm_step"
+    assert rows and all(row.origin == expected and row.polarity == "neutral" for row in rows)
+    assert all("mission-a" in row.context for row in rows)
+    assert not (
+        await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+    ).observations
+
+
+@pytest.mark.asyncio
+async def test_reasoning_workflow_executes_scoped_steps(language_store):
+    """Run the actual graph through a retry and a second unresolved step."""
+    from langchain_core.messages import AIMessage
+    from backend.agents.workflows.reasoning_graph import ReasoningWorkflow
+
+    unsupported = "Write a Python function."
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(
+        side_effect=[
+            AIMessage(content=f"1. {SOURCE}\n2. {unsupported}"),
+            AIMessage(content="first attempt"),
+            AIMessage(content="reflection"),
+            AIMessage(content="RETRY"),
+            AIMessage(content="second attempt"),
+            AIMessage(content="reflection"),
+            AIMessage(content="NEXT_STEP"),
+            AIMessage(content="unsupported work result"),
+            AIMessage(content="reflection"),
+            AIMessage(content="final answer"),
+        ]
+    )
+    workflow = ReasoningWorkflow(llm, max_iterations=4, tenant_id="tenant-a")
+    result = await workflow.run("Original objective")
+    assert result["objective"] == "Original objective"
+    assert result["plan"] == [f"1. {SOURCE}", f"2. {unsupported}"]
+    assert result["iterations"] == 3
+    assert result["final_answer"] == "final answer"
+    assert result["step_results"][0] == {"step": f"1. {SOURCE}", "execution": "second attempt"}
+    for index in (1, 4):
+        prompt = llm.ainvoke.await_args_list[index].args[0][-1].content
+        assert f"1. {SOURCE}" in prompt and DIRECTIVE in prompt
+    prompt = llm.ainvoke.await_args_list[7].args[0][-1].content
+    assert f"2. {unsupported}" in prompt and "ILE bounded interpretation" not in prompt
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    collective = [row for row in rows if row.relationship == "reciprocal_expression"]
+    assert len(collective) == 3
+    assert [row.object for row in collective] == ["resolved", "resolved", "unresolved"]
+    assert len({row.context for row in collective}) == 1
+    assert all(row.origin == "nested:reasoning_step" and row.polarity == "neutral" for row in rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("specification", [SOURCE, "Write a Python function."])
+async def test_developer_specification_keeps_code_contract(language_store, specification):
+    from backend.agents.implementations.researcher_agent import DeveloperAgent
+
+    agent = object.__new__(DeveloperAgent)
+    agent.agent_id = "developer-a"
+    agent.tenant_id = "tenant-a"
+    agent.metrics = MagicMock()
+    agent.llm = MagicMock()
+    agent.llm.ainvoke = AsyncMock(return_value=SimpleNamespace(content="print('example')"))
+    agent.python_executor = MagicMock()
+    agent._execute_tool_with_compliance = AsyncMock(return_value={"success": True})
+    result = await agent.execute({"specification": specification})
+    assert result == {
+        "success": True,
+        "code": "print('example')",
+        "test_result": {"success": True},
+    }
+    prompt = agent.llm.ainvoke.await_args.args[0][-1].content
+    assert specification in prompt
+    assert (DIRECTIVE in prompt) == (specification == SOURCE)
+    call = agent._execute_tool_with_compliance.await_args.kwargs
+    assert call["parameters"] == {"code": "print('example')"}
+    assert call["mission_payload"]["specification"] == specification
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    assert rows and all(
+        row.origin == "nested:developer" and row.polarity == "neutral" for row in rows
+    )

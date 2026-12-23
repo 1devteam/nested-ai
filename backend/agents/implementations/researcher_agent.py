@@ -39,7 +39,7 @@ class ResearcherAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=7)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=7, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -215,7 +215,7 @@ class AnalystAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -330,7 +330,7 @@ class DeveloperAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -397,10 +397,17 @@ class DeveloperAgent(ComplianceAwareMixin):
         )
         system_prompt = assemble_prompt(role_prompt)
 
+        language = await prepare_work_language(
+            specification,
+            consumer="developer",
+            tenant_id=self.tenant_id,
+            operation_id=self.agent_id,
+        )
+        language_context = language.prompt_context() if language else ""
         user_prompt = f"""Generate Python code for the following specification:
 
 {specification}
-
+{language_context}
 Provide complete, runnable code with comments."""
 
         messages = [

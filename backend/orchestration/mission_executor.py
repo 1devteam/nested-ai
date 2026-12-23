@@ -614,9 +614,13 @@ class MissionExecutor:
                     "thoroughly and return a detailed result."
                 )
                 step_system = assemble_prompt(executor_role)
+                language = await prepare_work_language(
+                    step, consumer="mission_step", tenant_id=tenant_id, operation_id=mission_id
+                )
+                step_context = language.prompt_context() if language else ""
                 step_messages = [
                     SystemMessage(content=step_system),
-                    HumanMessage(content=step),
+                    HumanMessage(content=step + step_context if step_context else step),
                 ]
                 response = await llm.ainvoke(step_messages)
                 outputs.append(response.content)
@@ -676,9 +680,13 @@ class MissionExecutor:
             "Complete your assigned task with precision and return a clear result."
         )
         swarm_system = assemble_prompt(swarm_role)
+        language = await prepare_work_language(
+            task, consumer="swarm_step", tenant_id=tenant_id, operation_id=mission_id
+        )
+        task_context = language.prompt_context() if language else ""
         swarm_messages = [
             SystemMessage(content=swarm_system),
-            HumanMessage(content=task),
+            HumanMessage(content=task + task_context if task_context else task),
         ]
         response = await llm.ainvoke(swarm_messages)
 
