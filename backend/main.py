@@ -209,21 +209,6 @@ async def lifespan(app: FastAPI):
     except Exception as _vault_err:
         logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
 
-    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
-    logger.info("Initializing RevenueAgent...")
-    try:
-        from backend.orchestration.revenue_agent import RevenueAgent
-
-        global _revenue_agent_ref
-        _revenue_agent_ref = RevenueAgent(
-            llm_service=llm_service,
-            event_store=_event_store_ref,
-        )
-        app.state.revenue_agent = _revenue_agent_ref
-        logger.info("✅ RevenueAgent initialised")
-    except Exception as _rev_err:
-        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
-
     # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
     logger.info("Initializing WorkforceCoordinator...")
     try:
@@ -240,6 +225,23 @@ async def lifespan(app: FastAPI):
         logger.info("✅ WorkforceCoordinator initialised")
     except Exception as _wfc_err:
         logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
+
+    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
+    logger.info("Initializing RevenueAgent...")
+    try:
+        from backend.orchestration.revenue_agent import RevenueAgent
+
+        global _revenue_agent_ref
+        if _workforce_coordinator_ref is None:
+            raise RuntimeError("WorkforceCoordinator unavailable")
+        _revenue_agent_ref = RevenueAgent(
+            workforce_coordinator=_workforce_coordinator_ref,
+            event_store=_event_store_ref,
+        )
+        app.state.revenue_agent = _revenue_agent_ref
+        logger.info("✅ RevenueAgent initialised")
+    except Exception as _rev_err:
+        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
 
     # Initialize SchedulerService (APScheduler-backed recurring missions)
     logger.info("Initializing SchedulerService...")

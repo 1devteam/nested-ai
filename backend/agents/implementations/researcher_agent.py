@@ -235,13 +235,14 @@ class AnalystAgent(ComplianceAwareMixin):
         Execute an analysis task.
 
         Args:
-            task: Analysis task with 'data' and 'analysis_type'
+            task: Analysis task with 'data', 'analysis_type', and optional 'objective'
 
         Returns:
             Analysis results with insights
         """
         data = task.get("data", {})
         analysis_type = task.get("analysis_type", "descriptive")
+        objective = task.get("objective")
 
         try:
             # Record agent invocation
@@ -264,18 +265,55 @@ Provide:
 3. Anomalies or outliers
 4. Actionable recommendations"""
 
+            supplied_findings = None
+            if isinstance(objective, str) and objective.strip():
+                # The analyst's raw data and mode are separate from its language
+                # objective. Only explicit typed assertion rows can be rendered.
+                fields = {"id", "name", "category", "city", "evidence"}
+                records = (
+                    data
+                    if isinstance(data, list)
+                    and data
+                    and all(isinstance(row, dict) and fields <= row.keys() for row in data)
+                    else None
+                )
+                language = await prepare_work_language(
+                    objective,
+                    consumer="analyst",
+                    tenant_id=self.tenant_id,
+                    operation_id=self.agent_id,
+                    records=records,
+                )
+                analysis_objective += f"\n\nOriginal objective: {objective}"
+                if language:
+                    analysis_objective += language.prompt_context()
+                    if language.findings:
+                        supplied_findings = language.findings
+                        analysis_objective += (
+                            "\n\nILE report of supplied assertions (not verified findings):\n"
+                            + supplied_findings.text
+                        )
+
             analysis = await self.reasoning_workflow.run(analysis_objective)
 
             # Step 3: Perform calculations if needed
             calculations = await self._perform_calculations(data)
 
-            return {
+            result = {
                 "success": True,
                 "analysis_type": analysis_type,
                 "insights": analysis["final_answer"],
                 "calculations": calculations,
                 "data_summary": data_summary,
             }
+            if supplied_findings is not None:
+                result["supplied_findings"] = {
+                    "status": supplied_findings.status,
+                    "accepted": list(supplied_findings.accepted),
+                    "rejected": [list(row) for row in supplied_findings.rejected],
+                    "text": supplied_findings.text,
+                }
+            return result
 
         except Exception as e:
             logger.error(f"Analysis task failed: {e}")

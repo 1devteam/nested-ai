@@ -578,3 +578,259 @@ async def test_workforce_retry_keeps_child_identity_and_distinct_attempts(
     assert not any(
         "attempt succeeded" in row.outcome or "attempt failed" in row.outcome for row in rows
     )
+
+
+@pytest.mark.asyncio
+async def test_analyst_supplied_findings_through_mission_consumer(language_store, monkeypatch):
+    from backend.agents.implementations.researcher_agent import AnalystAgent
+
+    data = [
+        {
+            "id": "a",
+            "name": "A",
+            "category": "hvac contractors",
+            "city": "Dallas",
+            "evidence": "ref-a",
+        },
+        {
+            "id": "b",
+            "name": "A",
+            "category": "hvac contractors",
+            "city": "Dallas",
+            "evidence": "ref-a",
+        },
+        {
+            "id": "c",
+            "name": "C",
+            "category": "hvac contractors",
+            "city": "Austin",
+            "evidence": "ref-c",
+        },
+    ]
+    agent = object.__new__(AnalystAgent)
+    agent.agent_id = "analyst-a"
+    agent.agent_type = "analyst"
+    agent.tenant_id = "tenant-a"
+    agent.metrics = MagicMock()
+    agent.llm = MagicMock()
+    agent.reasoning_workflow = SimpleNamespace(
+        run=AsyncMock(return_value={"final_answer": "Host analysis"})
+    )
+    service = MagicMock()
+    monkeypatch.setattr(mission_module, "tracer", MagicMock())
+    executor = mission_module.MissionExecutor(AsyncMock(), AsyncMock(), service)
+    executor.agent_factory = MagicMock()
+    executor.agent_factory.create_agent_for_mission.return_value = agent
+    result = await executor._execute_with_specialized_agents(
+        "mission-a", SOURCE, {"steps": [], "data": data}, "tenant-a"
+    )
+    assert result["status"] == "SUCCESS"
+    assert "Host analysis" in result["output"]
+    assert "1 of 3 requested" in result["output"]
+    assert "not independently verified" in result["output"]
+    assert "ref-c" not in result["output"]
+    objective = agent.reasoning_workflow.run.await_args.args[0]
+    assert SOURCE in objective and DIRECTIVE in objective
+    assert "ref-a" in objective and "ref-c" not in objective
+    direct = await agent.execute({"objective": SOURCE, "data": data})
+    assert direct["supplied_findings"]["accepted"] == ["a"]
+    assert ["b", "duplicate_supplied_assertion"] in direct["supplied_findings"]["rejected"]
+    assert ["c", "out_of_scope"] in direct["supplied_findings"]["rejected"]
+    generic = await agent.execute({"objective": SOURCE, "data": [{"title": "x", "url": "u"}]})
+    assert "supplied_findings" not in generic
+    numeric = await agent.execute({"data": {"x": 2, "y": 4}})
+    assert numeric["calculations"]["mean"] == 3
+    assert "supplied_findings" not in numeric
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    assert rows and all(
+        row.polarity == "neutral" and row.origin == "nested:analyst" for row in rows
+    )
+    assert not (
+        await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+    ).observations
+
+
+@pytest.mark.asyncio
+async def test_commercial_pipeline_actual_workforce_contract(language_store, monkeypatch):
+    from backend.orchestration.revenue_agent import RevenueAgent
+    from backend.orchestration.workforce_coordinator import WorkforceCoordinator
+
+    outputs = [
+        json.dumps([{"company_name": "Example", "industry": "HVAC", "location": "Dallas"}]),
+        json.dumps(
+            {
+                "qualification_score": 0.8,
+                "qualification_notes": "model estimate",
+                "contact_title": "Owner",
+                "estimated_value": 200,
+                "probability": 0.5,
+            }
+        ),
+        json.dumps({"title": "Draft", "body": "Draft only", "call_to_action": "Discuss"}),
+    ]
+    responses = []
+    for role in ("researcher", "analyst", "writer"):
+        responses.extend(
+            [
+                SimpleNamespace(
+                    content=json.dumps(
+                        {
+                            "sub_missions": [
+                                {"role": role, "goal": "Process assigned task", "depends_on": []}
+                            ]
+                        }
+                    )
+                ),
+                *_mission_model_responses(),
+            ]
+        )
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(side_effect=responses)
+    executor, service = _mission_host(monkeypatch, llm)
+    executor._execute_with_specialized_agents.side_effect = [
+        {"status": "SUCCESS", "output": value, "cost": 1} for value in outputs
+    ]
+    coordinator = WorkforceCoordinator(service, executor, None, MagicMock())
+    agent = RevenueAgent(coordinator, max_leads_per_run=3)
+    result = await agent.run_pipeline(
+        goal=SOURCE,
+        tenant_id="tenant-a",
+        user_id="user-a",
+        value_proposition="Draft an offering.",
+        target_profile="HVAC companies",
+        ideal_customer_profile=SOURCE,
+        send_outreach=False,
+    )
+    assert result.status == "completed"
+    assert result.leads_discovered == result.leads_qualified == result.proposals_generated == 1
+    assert result.proposals[0].body == "Draft only"
+    assert result.proposals_sent == result.deals_closed == 0
+    for index in (0, 3):
+        assert DIRECTIVE in llm.ainvoke.await_args_list[index].args[0][-1].content
+    assert "ILE bounded interpretation" not in llm.ainvoke.await_args_list[6].args[0][-1].content
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    commercial = [
+        row
+        for row in rows
+        if row.relationship == "reciprocal_expression"
+        and row.origin.startswith("nested:commercial")
+    ]
+    assert [row.origin for row in commercial] == [
+        "nested:commercial_discovery",
+        "nested:commercial_qualification",
+        "nested:commercial_proposal",
+    ]
+    assert [row.object for row in commercial] == ["resolved", "resolved", "unresolved"]
+    assert all(f"revenue_run:{result.run_id}" in row.context for row in commercial)
+    assert all(row.polarity == "neutral" for row in rows)
+    assert not (
+        await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+    ).observations
+
+
+@pytest.mark.asyncio
+async def test_campaign_draft_uses_original_brief_and_actual_mission_output(
+    language_store, monkeypatch
+):
+    from backend.core.saga.saga_orchestrator import SocialMediaPostingSaga
+
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(side_effect=[*_mission_model_responses(), *_mission_model_responses()])
+    executor, _ = _mission_host(monkeypatch, llm)
+    executor._execute_with_specialized_agents.side_effect = [
+        {"status": "SUCCESS", "output": "draft text", "cost": 1},
+        {"status": "SUCCESS", "output": '{"approved": false, "reason": "rejected"}', "cost": 1},
+    ]
+    bridge = MagicMock()
+    saga = SocialMediaPostingSaga(MagicMock(), executor, bridge, MagicMock())
+    context = {
+        "platform": "twitter",
+        "brief": SOURCE,
+        "post_index": 0,
+        "total_posts": 1,
+        "campaign_id": "campaign-a",
+        "tenant_id": "tenant-a",
+    }
+    draft = await saga._draft_content(context)
+    assert draft["draft"] == "draft text"
+    for index in (0, 1):
+        prompt = llm.ainvoke.await_args_list[index].args[0][-1].content
+        assert SOURCE in prompt and DIRECTIVE in prompt
+    context["draft_content_result"] = draft
+    with pytest.raises(ValueError, match="Content validation failed"):
+        await saga._validate_content(context)
+    assert not bridge.call_tool.called
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    draft_frame = [row for row in rows if row.origin == "nested:communication_draft"]
+    assert draft_frame and all("campaign:campaign-a" in row.context for row in draft_frame)
+    assert all(row.polarity == "neutral" for row in rows)
+
+
+@pytest.mark.asyncio
+async def test_revenue_qualification_route_propagates_principal_and_tenant(
+    language_store, monkeypatch
+):
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from backend.api.routes import revenue
+    from backend.database.models import User, Agent, Lead, Opportunity, Proposal, Deal
+    from backend.orchestration.revenue_agent import RevenueAgent
+    from backend.orchestration.workforce_coordinator import WorkforceCoordinator
+
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                content=json.dumps(
+                    {"sub_missions": [{"role": "analyst", "goal": "Assess fit", "depends_on": []}]}
+                )
+            ),
+            *_mission_model_responses(),
+        ]
+    )
+    executor, service = _mission_host(monkeypatch, llm)
+    executor._execute_with_specialized_agents.return_value = {
+        "status": "SUCCESS",
+        "cost": 1,
+        "output": json.dumps({"qualification_score": 0.7, "qualification_notes": "estimate"}),
+    }
+    coordinator = WorkforceCoordinator(service, executor, None, MagicMock())
+    agent = RevenueAgent(coordinator)
+    monkeypatch.setattr(revenue, "_get_revenue_agent", lambda: agent)
+    sync_engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(
+        sync_engine,
+        tables=[
+            model.__table__ for model in (Tenant, User, Agent, Lead, Opportunity, Proposal, Deal)
+        ],
+    )
+    factory = sessionmaker(sync_engine)
+    user = {"tenant_id": "tenant-a", "user_id": "user-a"}
+    try:
+        with factory() as db:
+            created = await revenue.create_lead(
+                revenue.LeadCreate(company_name="Example"), user, db
+            )
+            assert db.get(Lead, created.id).created_by == "user-a"
+            request = revenue.QualifyLeadRequest(
+                value_proposition="Service", ideal_customer_profile=SOURCE
+            )
+            with pytest.raises(HTTPException) as error:
+                await revenue.qualify_lead(
+                    created.id, request, {"tenant_id": "tenant-b", "user_id": "user-b"}, db
+                )
+            assert error.value.status_code == 404
+            result = await revenue.qualify_lead(created.id, request, user, db)
+            assert result.status == "qualified"
+            assert result.qualification_score == 0.7
+        rows = (
+            await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()
+        ).observations
+        commercial = [row for row in rows if row.origin == "nested:commercial_qualification"]
+        assert commercial and all(f"lead:{created.id}" in row.context for row in commercial)
+        assert not (
+            await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+        ).observations
+    finally:
+        sync_engine.dispose()

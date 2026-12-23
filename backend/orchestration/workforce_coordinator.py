@@ -26,7 +26,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.governance import assemble_prompt
 from backend.core.logging_config import get_logger
-from backend.ile_engine.language import MissionLanguageInput, prepare_work_language
+from backend.ile_engine.language import (
+    MissionLanguageInput,
+    WorkforceLanguageInput,
+    prepare_work_language,
+)
 
 logger = get_logger(__name__)
 
@@ -184,6 +188,7 @@ class WorkforceCoordinator:
         budget: Optional[float] = None,
         *,
         run_id: str | None = None,
+        language_input: WorkforceLanguageInput | None = None,
     ) -> Dict[str, Any]:
         """
         Execute a full workforce run for the given goal.
@@ -198,6 +203,7 @@ class WorkforceCoordinator:
             pipeline_type: "sequential" | "parallel" | "mixed".
             budget: Optional credit budget cap.
             run_id: Optional host-assigned execution locator for background dispatch.
+            language_input: Internal provenance for a composed commercial prompt.
 
         Returns:
             Dict with run_id, status, output, cost, agents_used, sub_missions.
@@ -241,11 +247,14 @@ class WorkforceCoordinator:
                 ]
             )
             language = await prepare_work_language(
-                goal,
-                consumer="workforce",
+                language_input.source if language_input else goal,
+                consumer=language_input.consumer if language_input else "workforce",
                 tenant_id=tenant_id,
                 operation_id=run_id,
-                related_operations=(f"workforce:{workforce_id}",),
+                related_operations=(
+                    f"workforce:{workforce_id}",
+                    *(language_input.related_operations if language_input else ()),
+                ),
             )
             language_context = language.prompt_context() if language else ""
             plan = await self._plan(

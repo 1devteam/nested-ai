@@ -62,6 +62,32 @@ governance, execution, state, tool and economy ownership.
   role strings at the coordinator, and updates counters using an independently
   opened tenant-scoped session. Member removal and run lookup respect the
   existing tenant/workforce boundaries.
+- Mission-dispatched analysts receive the original objective as a separate
+  field alongside their existing data and mode. Direct analysts with an
+  explicit objective use the same reciprocal composition. If the data already
+  consists of assertion rows with id/name/category/city/evidence fields, the
+  existing pinned findings renderer runs on the same understanding and
+  mechanism instances. Its separate supplied-assertion report is returned
+  without claiming independent verification; duplicate and out-of-scope
+  assertions are not counted. Generic web results and numeric data are not
+  converted into these records.
+- The commercial discovery, qualification and proposal consumers now reach
+  the existing WorkforceCoordinator with the supplied principal, logical
+  commercial lane and actual final_output/status contract. The original
+  revenue objective, ICP or value proposition is separately interpreted at
+  the workforce planning/synthesis boundary, correlated to revenue run and
+  lead/opportunity locators when applicable; constructed prompts keep the
+  original inputs. Revenue startup uses the existing workforce service.
+  Qualification scores remain model assessments and proposal drafts remain
+  drafts. Invalid qualification scores are rejected, and lead creation
+  retains the authenticated creator. Direct pipeline callers must supply the
+  existing requesting user/service principal. No live outreach is enabled.
+- Social campaign drafting interprets the actual brief at the mission seam
+  and correlates the existing campaign and post index. Draft and existing
+  compliance validation consume the real mission output/status contract;
+  the existing validator must return explicit approval before posting.
+  The original platform and posting adapters are unchanged. No external
+  platform operation or authenticated delivery receipt was tested.
 - Actual mechanism operation counts are persisted as neutral ILE observations
   via the existing async runtime and tenant-bound SQLAlchemy observation store,
   with one correlated collective observation. The resource digest, host operation
@@ -78,17 +104,19 @@ are not admitted as semantic support. The bounded ILE language resource is not a
 general-purpose natural language engine. Unrecognized objectives continue through
 Nested's existing path unchanged.
 
-The existing findings renderer is present as ILE source; generic web search
-results lack its typed category/city/identity contract, so they are not coerced
-into findings. Other traced language edges (analyst-specific objectives, revenue, external
-communications) and resource acquisition/activation remain. Analyst mode selectors and raw data are not
-interpreted as objectives; developer debug/review/test code stays outside the
-bounded natural-language grammar. Downstream specialized agents retain the
-existing enriched goal contract; this pass separates assigned text from prior
-work at the child mission interpretation boundary. Existing workforce budget
+The findings renderer is connected only where supplied assertion rows
+already match the typed contract. Generic web search results lack that
+contract and are not coerced into findings. Resource acquisition/activation
+remains. Developer debug/review/test code stays outside the bounded
+natural-language grammar. Downstream specialized agents retain the existing
+enriched goal contract; this pass separates assigned text from prior work
+at the child mission interpretation boundary. Existing workforce budget
 enforcement, dependency failure/admission behavior, process-local run tracking,
-and scheduler outcome accounting/distributed occurrence claims are not replaced
-or qualified by this language integration.
+scheduler outcome accounting/distributed occurrence claims, campaign
+route/event-store integration and commercial outreach/delivery/acceptance/
+settlement receipts are not replaced or qualified by this language integration.
+The legacy deal saga's optimistic closure and mismatched event store calls
+remain unresolved; no claim of live sales or publishing readiness is made.
 
 The native observation ledger has the upstream 4096-row and 2 MB bounds.
 Continued high-volume durable observation needs capacity/lifecycle work; this

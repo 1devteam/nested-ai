@@ -13,10 +13,12 @@ from hashlib import sha256
 import json
 import logging
 from uuid import uuid4
-from typing import Literal
+from typing import Any, Literal
 
 from backend.ile_engine.ile import AsyncILELearningRuntime, Observation
 from backend.ile_engine.ile.linguistic.english_support import EnglishSupport
+from backend.ile_engine.ile.linguistic.findings import Findings
+from backend.ile_engine.ile.linguistic.findings_v2 import render_findings_v2
 from backend.ile_engine.ile.linguistic.linguistic_resources import ResourceSnapshot
 from backend.ile_engine.ile.linguistic.structural_reconciliation import ReconciledCooperation
 from backend.ile_engine.sql_store import SQLAlchemyObservationStore
@@ -30,7 +32,16 @@ class MissionLanguageInput:
     """Internal dispatch provenance; never an authority or supplied interpretation."""
 
     source: str
-    consumer: Literal["workforce_child", "scheduled_mission"]
+    consumer: Literal["workforce_child", "scheduled_mission", "communication_draft"]
+    related_operations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class WorkforceLanguageInput:
+    """Commercial source and host locators separate from constructed work prompts."""
+
+    source: str
+    consumer: Literal["commercial_discovery", "commercial_qualification", "commercial_proposal"]
     related_operations: tuple[str, ...]
 
 
@@ -43,6 +54,7 @@ class WorkLanguage:
     issues: tuple[str, ...]
     generation: str
     operations: tuple[tuple[str, str, str, int], ...]
+    findings: Findings | None = None
 
     def prompt_context(self) -> str:
         """Supplement the unchanged host input only when ILE resolved its scope."""
@@ -105,7 +117,9 @@ def _snapshot() -> ResourceSnapshot:
     return snapshot
 
 
-def interpret_for_work(source: str, consumer: str) -> WorkLanguage:
+def interpret_for_work(
+    source: str, consumer: str, *, records: list[dict[str, Any]] | None = None
+) -> WorkLanguage:
     """Use the same mechanism instances for interpretation and work expression."""
     snapshot = _snapshot()
     support = None
@@ -119,6 +133,7 @@ def interpret_for_work(source: str, consumer: str) -> WorkLanguage:
         engine = ReconciledCooperation(snapshot, support)
         meaning = engine.interpret(source)
         directive = engine.produce(meaning, consumer)
+        findings = render_findings_v2(engine, meaning, records) if records is not None else None
         counts = Counter(
             (row["mechanism"], row["direction"], row["status"]) for row in engine.trace
         )
@@ -126,7 +141,9 @@ def interpret_for_work(source: str, consumer: str) -> WorkLanguage:
             ("spelling", "advisory", row.get("status", "observed")) for row in engine.support_trace
         )
         operations = tuple((*key, count) for key, count in sorted(counts.items()))
-        return WorkLanguage(source, directive, meaning.issues, snapshot.digest, operations)
+        return WorkLanguage(
+            source, directive, meaning.issues, snapshot.digest, operations, findings
+        )
     finally:
         if support is not None:
             support.close()
@@ -139,6 +156,7 @@ async def prepare_work_language(
     tenant_id: str,
     operation_id: str,
     related_operations: tuple[str, ...] = (),
+    records: list[dict[str, Any]] | None = None,
 ) -> WorkLanguage | None:
     """Invoke ILE on the actual host work path and observe its own operations.
 
@@ -149,7 +167,7 @@ async def prepare_work_language(
     if not isinstance(source, str):
         return None
     try:
-        language = await asyncio.to_thread(interpret_for_work, source, consumer)
+        language = await asyncio.to_thread(interpret_for_work, source, consumer, records=records)
     except (OSError, ValueError, RuntimeError):
         logger.warning("ILE language preparation unavailable")
         return None

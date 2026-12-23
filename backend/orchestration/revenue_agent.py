@@ -21,12 +21,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
+from backend.ile_engine.language import WorkforceLanguageInput
 
 logger = logging.getLogger(__name__)
 
@@ -173,8 +175,9 @@ class RevenueAgent:
     """
 
     RESEARCHER_PROMPT_TEMPLATE = """
-You are a B2B sales researcher. Your goal is to find {count} companies that match
-this profile: {target_profile}
+You are a B2B sales researcher. Find up to {count} companies that match
+this profile: {target_profile}. Preserve the original objective, requested quantity,
+and restrictions; the maximum is a cap, not a replacement objective.
 
 For each company, provide:
 1. Company name
@@ -229,8 +232,8 @@ Write a professional proposal with:
 3. body: full proposal in markdown (400-600 words)
    - Problem statement specific to their industry
    - Our solution and how it addresses their specific situation
-   - 3 concrete ROI metrics with numbers
-   - Social proof (reference similar companies)
+   - ROI metrics only when supported by supplied information; identify estimates
+   - Social proof only when supported by supplied information; do not invent claims
    - Clear next step
 4. call_to_action: specific ask (e.g. "Schedule a 30-minute demo this week")
 
@@ -258,6 +261,8 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         ideal_customer_profile: str,
         generate_proposals: bool = True,
         send_outreach: bool = False,
+        *,
+        user_id: str,
     ) -> RevenueRunResult:
         """
         Execute the full revenue pipeline.
@@ -279,7 +284,11 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         send_outreach:
             Whether to send outreach via the Poster agent. Default: False.
             Set to True only when real API credentials are configured.
+        user_id:
+            Authenticated requesting user or established service principal.
         """
+        if not user_id:
+            raise ValueError("Revenue execution requires a user identity")
         run_id = f"rev_{uuid.uuid4().hex[:12]}"
         result = RevenueRunResult(
             run_id=run_id,
@@ -301,6 +310,9 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
                 target_profile=target_profile,
                 value_proposition=value_proposition,
                 count=self.max_leads_per_run,
+                goal=goal,
+                user_id=user_id,
+                run_id=run_id,
             )
             result.leads = leads
             result.leads_discovered = len(leads)
@@ -316,6 +328,8 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
                         lead=lead,
                         value_proposition=value_proposition,
                         ideal_customer_profile=ideal_customer_profile,
+                        user_id=user_id,
+                        run_id=run_id,
                     )
                     lead.qualification_score = score
                     lead.qualification_notes = notes
@@ -365,6 +379,8 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
                             lead=lead,
                             opportunity=opp,
                             value_proposition=value_proposition,
+                            user_id=user_id,
+                            run_id=run_id,
                         )
                         result.proposals.append(proposal)
                         result.proposals_generated += 1
@@ -423,6 +439,10 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         target_profile: str,
         value_proposition: str,
         count: int,
+        *,
+        goal: str,
+        user_id: str,
+        run_id: str,
     ) -> List[LeadRecord]:
         """Use the WorkforceCoordinator Researcher agent to discover leads."""
         prompt = self.RESEARCHER_PROMPT_TEMPLATE.format(
@@ -432,15 +452,17 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         )
 
         try:
-            wf_result = await self.coordinator.run(
-                goal=prompt,
+            raw = await self._run_commercial(
+                prompt=f"Original revenue objective: {goal}\n{prompt}",
                 tenant_id=tenant_id,
-                roles=["researcher"],
-                pipeline_type="parallel",
+                user_id=user_id,
+                role="researcher",
+                language_input=WorkforceLanguageInput(
+                    source=goal,
+                    consumer="commercial_discovery",
+                    related_operations=(f"revenue_run:{run_id}",),
+                ),
             )
-
-            # Parse the result — the coordinator returns a synthesised string
-            raw = wf_result.get("result", "") or wf_result.get("output", "")
             companies = self._parse_json_list(raw)
 
             leads: List[LeadRecord] = []
@@ -473,7 +495,10 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         lead: LeadRecord,
         value_proposition: str,
         ideal_customer_profile: str,
-    ):
+        *,
+        user_id: str,
+        run_id: str | None = None,
+    ) -> tuple[float, str, str | None, float | None, float | None]:
         """Use the WorkforceCoordinator Analyst agent to qualify a lead."""
         research_summary = json.dumps(lead.research_data, indent=2)[:1000]
         prompt = self.QUALIFICATION_PROMPT_TEMPLATE.format(
@@ -485,17 +510,23 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
             ideal_customer_profile=ideal_customer_profile,
         )
 
-        wf_result = await self.coordinator.run(
-            goal=prompt,
+        raw = await self._run_commercial(
+            prompt=prompt,
             tenant_id=lead.tenant_id,
-            roles=["analyst"],
-            pipeline_type="parallel",
+            user_id=user_id,
+            role="analyst",
+            language_input=WorkforceLanguageInput(
+                source=ideal_customer_profile,
+                consumer="commercial_qualification",
+                related_operations=(f"lead:{lead.id}",)
+                + ((f"revenue_run:{run_id}",) if run_id else ()),
+            ),
         )
-
-        raw = wf_result.get("result", "") or wf_result.get("output", "")
         data = self._parse_json_object(raw)
 
-        score = float(data.get("qualification_score", 0.0))
+        score = float(data["qualification_score"])
+        if not math.isfinite(score) or not 0 <= score <= 1:
+            raise ValueError("Invalid qualification score")
         notes = data.get("qualification_notes", "")
         contact_title = data.get("contact_title")
         est_value = data.get("estimated_value")
@@ -518,6 +549,9 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         lead: LeadRecord,
         opportunity: OpportunityRecord,
         value_proposition: str,
+        *,
+        user_id: str,
+        run_id: str | None = None,
     ) -> ProposalRecord:
         """Use the WorkforceCoordinator Writer agent to generate a proposal."""
         prompt = self.PROPOSAL_PROMPT_TEMPLATE.format(
@@ -530,14 +564,20 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
             fit_reason=lead.research_data.get("fit_reason", ""),
         )
 
-        wf_result = await self.coordinator.run(
-            goal=prompt,
+        if lead.tenant_id != opportunity.tenant_id or lead.id != opportunity.lead_id:
+            raise ValueError("Proposal lead/opportunity ownership mismatch")
+        raw = await self._run_commercial(
+            prompt=prompt,
             tenant_id=lead.tenant_id,
-            roles=["writer"],
-            pipeline_type="parallel",
+            user_id=user_id,
+            role="writer",
+            language_input=WorkforceLanguageInput(
+                source=value_proposition,
+                consumer="commercial_proposal",
+                related_operations=(f"lead:{lead.id}", f"opportunity:{opportunity.id}")
+                + ((f"revenue_run:{run_id}",) if run_id else ()),
+            ),
         )
-
-        raw = wf_result.get("result", "") or wf_result.get("output", "")
         data = self._parse_json_object(raw)
 
         proposal = ProposalRecord(
@@ -550,6 +590,34 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
             call_to_action=data.get("call_to_action"),
         )
         return proposal
+
+    async def _run_commercial(
+        self,
+        *,
+        prompt: str,
+        tenant_id: str,
+        user_id: str,
+        role: str,
+        language_input: WorkforceLanguageInput,
+    ) -> str:
+        """Dispatch through the existing workforce owner using its actual result schema."""
+        if not user_id:
+            raise ValueError("Commercial work requires a user identity")
+        result = await self.coordinator.run(
+            workforce_id=f"revenue:{language_input.consumer}",
+            goal=prompt,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            roles=[role],
+            pipeline_type="parallel",
+            language_input=language_input,
+        )
+        if result.get("status") != "completed":
+            raise RuntimeError("Commercial workforce did not complete")
+        raw = result.get("final_output")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("Commercial workforce returned no expression")
+        return raw
 
     async def _send_outreach(self, proposal: ProposalRecord) -> bool:
         """

@@ -183,12 +183,12 @@ def _make_agent(
         role_str = str(roles[0]) if roles else ""
 
         if "researcher" in role_str:
-            return {"result": json.dumps(discovery_result), "status": "COMPLETED"}
+            return {"final_output": json.dumps(discovery_result), "status": "completed"}
 
         if "analyst" in role_str:
             score, notes, title, value, prob = qualification_result
             return {
-                "result": json.dumps(
+                "final_output": json.dumps(
                     {
                         "qualification_score": score,
                         "qualification_notes": notes,
@@ -197,16 +197,16 @@ def _make_agent(
                         "probability": prob,
                     }
                 ),
-                "status": "COMPLETED",
+                "status": "completed",
             }
 
         if "writer" in role_str:
             return {
-                "result": json.dumps(proposal_result),
-                "status": "COMPLETED",
+                "final_output": json.dumps(proposal_result),
+                "status": "completed",
             }
 
-        return {"result": "", "status": "COMPLETED"}
+        return {"final_output": "", "status": "completed"}
 
     coordinator_mock = MagicMock()
     coordinator_mock.run = _mock_run
@@ -345,6 +345,7 @@ async def test_run_pipeline_happy_path():
     result = await agent.run_pipeline(
         goal="Find retail leads",
         tenant_id="tenant_001",
+        user_id="user_001",
         value_proposition="AI-powered loss prevention",
         target_profile="SMB retail companies in the US",
         ideal_customer_profile="Retail companies with 10-500 employees facing shrinkage",
@@ -376,6 +377,7 @@ async def test_run_pipeline_qualification_threshold():
     result = await agent.run_pipeline(
         goal="Find retail leads",
         tenant_id="tenant_001",
+        user_id="user_001",
         value_proposition="AI loss prevention",
         target_profile="SMB retail",
         ideal_customer_profile="Retail 10-500 employees",
@@ -399,6 +401,7 @@ async def test_run_pipeline_no_proposals():
     result = await agent.run_pipeline(
         goal="Find retail leads",
         tenant_id="tenant_001",
+        user_id="user_001",
         value_proposition="AI loss prevention",
         target_profile="SMB retail",
         ideal_customer_profile="Retail 10-500 employees",
@@ -431,6 +434,7 @@ async def test_run_pipeline_discovery_failure():
     result = await agent.run_pipeline(
         goal="Find leads",
         tenant_id="tenant_001",
+        user_id="user_001",
         value_proposition="AI",
         target_profile="SMB",
         ideal_customer_profile="Any",
@@ -456,7 +460,7 @@ async def test_run_pipeline_qualification_failure():
         role_str = str(roles[0]) if roles else ""
         if "researcher" in role_str:
             return {
-                "result": json.dumps(
+                "final_output": json.dumps(
                     [
                         {
                             "company_name": "Fail Corp",
@@ -465,7 +469,7 @@ async def test_run_pipeline_qualification_failure():
                         }
                     ]
                 ),
-                "status": "COMPLETED",
+                "status": "completed",
             }
         # Analyst raises
         raise RuntimeError("LLM quota exceeded")
@@ -480,6 +484,7 @@ async def test_run_pipeline_qualification_failure():
     result = await agent.run_pipeline(
         goal="Find leads",
         tenant_id="tenant_001",
+        user_id="user_001",
         value_proposition="AI",
         target_profile="SMB",
         ideal_customer_profile="Any",

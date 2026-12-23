@@ -382,13 +382,16 @@ class TestSocialMediaPostingSaga:
     def _make_mission_executor(self, result_text="Test post content"):
         """Create a mock MissionExecutor."""
         executor = MagicMock()
-        executor.execute_mission = AsyncMock(
-            return_value={
-                "status": "COMPLETED",
-                "result": result_text,
-                "cost": 0.01,
-            }
-        )
+
+        async def mission_result(**kwargs):
+            text = (
+                json.dumps({"approved": True, "reason": "test accepted"})
+                if kwargs["mission_id"].startswith("validate-")
+                else result_text
+            )
+            return {"status": "SUCCESS", "output": text, "cost": 0.01}
+
+        executor.execute_mission = AsyncMock(side_effect=mission_result)
         return executor
 
     def _make_tool_bridge(self, has_tool=False):

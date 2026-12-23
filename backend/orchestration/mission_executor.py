@@ -508,6 +508,7 @@ class MissionExecutor:
                 elif agent_type == "analyst":
                     task = {
                         "data": plan.get("data", {}),
+                        "objective": goal,
                         "analysis_type": "descriptive",  # Could be inferred from goal
                     }
                 elif agent_type == "developer":
@@ -552,6 +553,11 @@ class MissionExecutor:
                                 output += f"{i}. {source.get('title', 'Unknown')} - {source.get('url', '')}\n"  # noqa: E501
                     elif agent_type == "analyst":
                         output = result.get("insights", "")
+                        # Preserve bounded supplied-assertion expression separately
+                        # from generated analysis; it is not verified work evidence.
+                        supplied = result.get("supplied_findings")
+                        if supplied:
+                            output += "\n\n" + supplied["text"]
                         # Include calculations
                         calculations = result.get("calculations", {})
                         if calculations:

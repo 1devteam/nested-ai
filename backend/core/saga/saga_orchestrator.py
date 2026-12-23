@@ -13,6 +13,7 @@ from datetime import datetime
 
 from backend.core.logging_config import get_logger, LoggerMixin
 from backend.core.event_sourcing.event_store_impl import EventStore
+from backend.ile_engine.language import MissionLanguageInput
 
 
 logger = get_logger(__name__)
@@ -942,9 +943,18 @@ class SocialMediaPostingSaga:
             goal=prompt,
             tenant_id=context["tenant_id"],
             user_id="system",
+            language_input=MissionLanguageInput(
+                source=brief,
+                consumer="communication_draft",
+                related_operations=(f"campaign:{context['campaign_id']}", f"post:{post_index}"),
+            ),
         )
 
-        draft = result.get("result", "")
+        if result.get("status") not in ("SUCCESS", "COMPLETED"):
+            raise RuntimeError("Campaign draft mission did not complete")
+        draft = result.get("output", result.get("result", ""))
+        if not isinstance(draft, str) or not draft.strip():
+            raise ValueError("Campaign draft mission returned no text")
         if len(draft) > limit:
             draft = draft[:limit]
 
@@ -985,15 +995,17 @@ class SocialMediaPostingSaga:
 
         import json as _json
 
+        if result.get("status") not in ("SUCCESS", "COMPLETED"):
+            raise RuntimeError("Campaign validation mission did not complete")
+        raw_validation = result.get("output", result.get("result", ""))
         try:
-            validation = _json.loads(result.get("result", '{"approved": true}'))
-        except _json.JSONDecodeError:
-            validation = {
-                "approved": True,
-                "reason": "Validation parse error — defaulting to approved",
-            }
+            validation = _json.loads(raw_validation)
+        except (TypeError, _json.JSONDecodeError) as exc:
+            raise ValueError("Campaign validation result could not be parsed") from exc
 
-        if not validation.get("approved", True):
+        if not isinstance(validation, dict) or validation.get("approved") is not True:
+            if not isinstance(validation, dict):
+                raise ValueError("Campaign validation result must be an object")
             raise ValueError(
                 f"Content validation failed: {validation.get('reason', 'Policy violation')}"
             )
@@ -1223,6 +1235,8 @@ class DealClosingSaga:
         ideal_customer_profile: str,
         lead_data: Dict[str, Any],
         send_outreach: bool = False,
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Execute the deal closing saga for a single lead.
@@ -1252,6 +1266,7 @@ class DealClosingSaga:
             "ideal_customer_profile": ideal_customer_profile,
             "lead_data": lead_data,
             "send_outreach": send_outreach,
+            "user_id": user_id,
         }
 
         saga = self.orchestrator.create_saga(
@@ -1350,6 +1365,7 @@ class DealClosingSaga:
             lead=lead,
             value_proposition=context["value_proposition"],
             ideal_customer_profile=context["ideal_customer_profile"],
+            user_id=context["user_id"],
         )
 
         threshold = getattr(self.revenue_agent, "qualification_threshold", 0.6)
@@ -1428,6 +1444,7 @@ class DealClosingSaga:
             lead=lead,
             opportunity=opp,
             value_proposition=context["value_proposition"],
+            user_id=context["user_id"],
         )
 
         context["proposal_id"] = proposal.id
