@@ -19,7 +19,7 @@ from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.factory.agent_factory import AgentFactory
 from backend.agents.integration.governance_hooks import governance_hooks
 from backend.agents.governance import assemble_prompt
-from backend.ile_engine.language import prepare_work_language
+from backend.ile_engine.language import MissionLanguageInput, prepare_work_language
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import TYPE_CHECKING
 
@@ -92,6 +92,8 @@ class MissionExecutor:
         tenant_id: str,
         user_id: str,
         budget: Optional[float] = None,
+        *,
+        language_input: MissionLanguageInput | None = None,
     ) -> Dict[str, Any]:
         """
         Execute a mission end-to-end with full economy integration
@@ -102,6 +104,7 @@ class MissionExecutor:
             tenant_id: Tenant ID for multi-tenancy
             user_id: User who created the mission
             budget: Optional budget limit in credits
+            language_input: Internal dispatch provenance for the assigned objective
 
         Returns:
             Mission execution result with metrics
@@ -139,8 +142,15 @@ class MissionExecutor:
 
                 # Phase 1: Guardian validates the mission
                 await self._update_status(mission_id, "RUNNING", step="validation")
+                # A child may have opaque prior outputs appended to its objective.
+                # Only the original assigned text is ILE input; the full host goal
+                # remains authoritative for all existing mission consumers.
                 language = await prepare_work_language(
-                    goal, consumer="mission", tenant_id=tenant_id, operation_id=mission_id
+                    language_input.source if language_input else goal,
+                    consumer=language_input.consumer if language_input else "mission",
+                    tenant_id=tenant_id,
+                    operation_id=mission_id,
+                    related_operations=language_input.related_operations if language_input else (),
                 )
                 language_context = language.prompt_context() if language else ""
                 validation_result = await self._validate_mission(

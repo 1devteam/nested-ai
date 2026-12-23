@@ -45,6 +45,23 @@ governance, execution, state, tool and economy ownership.
   when available. The original specification and generated code remain unchanged
   in the governed Python tool contract. Code, errors and model results are not
   recast as semantic knowledge.
+- Workforce planning and multi-child synthesis share one reciprocal expression
+  of the original run goal. Child dispatch passes internal source provenance
+  alongside the unchanged enriched host objective. The existing mission seam
+  interprets the assigned child goal, not opaque prior output; each retry has
+  its own mission identity and retains the parent run and sub-mission locators.
+  Existing role, dependency, execution, and output owners are retained.
+- Scheduled dispatch uses the existing mission seam once per actual occurrence,
+  with the persisted objective, mission ID, job ID and occurrence number.
+  Job metadata, recurrence, caps, user, budget and mission payload stay with
+  the scheduler and its original execution contract. No precomputation at job
+  creation, no cached meaning across edited payloads.
+- Workforce startup now supplies the existing LLM service and marketplace.
+  The workforce API consumes the actual authenticated dictionary contract,
+  routes its real execution ID into the coordinator, normalizes configured
+  role strings at the coordinator, and updates counters using an independently
+  opened tenant-scoped session. Member removal and run lookup respect the
+  existing tenant/workforce boundaries.
 - Actual mechanism operation counts are persisted as neutral ILE observations
   via the existing async runtime and tenant-bound SQLAlchemy observation store,
   with one correlated collective observation. The resource digest, host operation
@@ -63,12 +80,15 @@ Nested's existing path unchanged.
 
 The existing findings renderer is present as ILE source; generic web search
 results lack its typed category/city/identity contract, so they are not coerced
-into findings. Other traced language edges (workforce, scheduler-specific payloads,
-analyst-specific objectives, revenue, external communications) and resource
-acquisition/activation remain. Analyst mode selectors and raw data are not
+into findings. Other traced language edges (analyst-specific objectives, revenue, external
+communications) and resource acquisition/activation remain. Analyst mode selectors and raw data are not
 interpreted as objectives; developer debug/review/test code stays outside the
-bounded natural-language grammar. Scheduler and
-workforce calls that already traverse MissionExecutor reach the mission seam.
+bounded natural-language grammar. Downstream specialized agents retain the
+existing enriched goal contract; this pass separates assigned text from prior
+work at the child mission interpretation boundary. Existing workforce budget
+enforcement, dependency failure/admission behavior, process-local run tracking,
+and scheduler outcome accounting/distributed occurrence claims are not replaced
+or qualified by this language integration.
 
 The native observation ledger has the upstream 4096-row and 2 MB bounds.
 Continued high-volume durable observation needs capacity/lifecycle work; this

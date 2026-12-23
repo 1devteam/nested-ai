@@ -13,6 +13,7 @@ from hashlib import sha256
 import json
 import logging
 from uuid import uuid4
+from typing import Literal
 
 from backend.ile_engine.ile import AsyncILELearningRuntime, Observation
 from backend.ile_engine.ile.linguistic.english_support import EnglishSupport
@@ -22,6 +23,15 @@ from backend.ile_engine.sql_store import SQLAlchemyObservationStore
 
 logger = logging.getLogger(__name__)
 _RESOURCE_DIGEST = "c71c319732f320c6e649637bf63d95e01948fe26d0f9853b2a1341ef1034b7ec"
+
+
+@dataclass(frozen=True)
+class MissionLanguageInput:
+    """Internal dispatch provenance; never an authority or supplied interpretation."""
+
+    source: str
+    consumer: Literal["workforce_child", "scheduled_mission"]
+    related_operations: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -43,7 +53,9 @@ class WorkLanguage:
             "original objective remains authoritative): " + self.directive + "\n"
         )
 
-    def observation_frame(self, consumer: str, operation_id: str) -> tuple[Observation, ...]:
+    def observation_frame(
+        self, consumer: str, operation_id: str, related_operations: tuple[str, ...] = ()
+    ) -> tuple[Observation, ...]:
         """Record neutral mechanism utilization, never assert the meaning is true.
 
         Hash the original source rather than copying arbitrary user text into the
@@ -53,7 +65,7 @@ class WorkLanguage:
         event = f"language:{uuid4().hex}"
         origin = f"nested:{consumer}"
         subject = sha256(self.source.encode("utf-8")).hexdigest()
-        context = (self.generation, operation_id)
+        context = (self.generation, operation_id, *related_operations)
         mechanisms = []
         for i, (name, direction, status, count) in enumerate(self.operations):
             mechanisms.append(
@@ -121,7 +133,12 @@ def interpret_for_work(source: str, consumer: str) -> WorkLanguage:
 
 
 async def prepare_work_language(
-    source: str, *, consumer: str, tenant_id: str, operation_id: str
+    source: str,
+    *,
+    consumer: str,
+    tenant_id: str,
+    operation_id: str,
+    related_operations: tuple[str, ...] = (),
 ) -> WorkLanguage | None:
     """Invoke ILE on the actual host work path and observe its own operations.
 
@@ -140,7 +157,9 @@ async def prepare_work_language(
         from backend.database.session import AsyncSessionLocal
 
         runtime = AsyncILELearningRuntime(SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id))
-        await runtime.observe(language.observation_frame(consumer, operation_id))
+        await runtime.observe(
+            language.observation_frame(consumer, operation_id, related_operations)
+        )
     except Exception as exc:
         # An unavailable/full ledger must not change host authorization or results.
         # Do not include SQL parameters or user input in operational logging.

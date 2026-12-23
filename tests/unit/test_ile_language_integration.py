@@ -330,3 +330,251 @@ async def test_developer_specification_keeps_code_contract(language_store, speci
     assert rows and all(
         row.origin == "nested:developer" and row.polarity == "neutral" for row in rows
     )
+
+
+def _mission_host(monkeypatch, llm):
+    """Use actual mission owners; isolate external model and execution effects."""
+    service = MagicMock()
+    service.get_llm.return_value = llm
+    monkeypatch.setattr(mission_module, "tracer", MagicMock())
+    executor = mission_module.MissionExecutor(MagicMock(), AsyncMock(), service)
+    executor._execute_with_specialized_agents = AsyncMock(
+        return_value={"status": "SUCCESS", "output": "opaque prior output", "cost": 1}
+    )
+    executor._archive_mission = AsyncMock()
+    executor._distribute_rewards = AsyncMock()
+    monkeypatch.setattr(mission_module.governance_hooks, "on_mission_completed", AsyncMock())
+    return executor, service
+
+
+def _mission_model_responses():
+    return [
+        SimpleNamespace(content=json.dumps({"is_safe": True, "risk_score": 0, "reason": "safe"})),
+        SimpleNamespace(
+            content=json.dumps(
+                {"complexity": "simple", "steps": ["research"], "estimated_total_cost": 1}
+            )
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_workforce_route_realizes_parent_and_child_scope(language_store, monkeypatch):
+    """Exercise request dispatch, actual coordinator and mission planning, and readback."""
+    from hashlib import sha256
+
+    from fastapi import BackgroundTasks, HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from backend.api.routes import workforces
+    from backend.database.models import User, Agent, Workforce, WorkforceMember
+    from backend.orchestration.workforce_coordinator import WorkforceCoordinator
+
+    first_goal = "Find 1 HVAC company in Dallas."
+    plan = {
+        "sub_missions": [
+            {"role": "researcher", "goal": first_goal, "depends_on": []},
+            {"role": "analyst", "goal": SOURCE, "depends_on": [0]},
+        ]
+    }
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(
+        side_effect=[
+            SimpleNamespace(content=json.dumps(plan)),
+            *_mission_model_responses(),
+            *_mission_model_responses(),
+            SimpleNamespace(content="combined report"),
+        ]
+    )
+    executor, service = _mission_host(monkeypatch, llm)
+    coordinator = WorkforceCoordinator(service, executor, None, MagicMock())
+    monkeypatch.setattr(workforces, "_get_workforce_coordinator", lambda: coordinator)
+    sync_engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(
+        sync_engine,
+        tables=[
+            Tenant.__table__,
+            User.__table__,
+            Agent.__table__,
+            Workforce.__table__,
+            WorkforceMember.__table__,
+        ],
+    )
+    factory = sessionmaker(sync_engine)
+    monkeypatch.setattr(workforces, "SessionLocal", factory)
+    user = {"tenant_id": "tenant-a", "user_id": "user-a"}
+    try:
+        with factory() as db:
+            wf = await workforces.create_workforce(
+                workforces.WorkforceCreate(
+                    name="team", roles=[{"role": "researcher"}, {"role": "analyst"}]
+                ),
+                current_user=user,
+                db=db,
+            )
+            tasks = BackgroundTasks()
+            dispatch = await workforces.run_workforce(
+                wf.id, workforces.WorkforceRunRequest(goal=SOURCE), tasks, user, db
+            )
+        # Execute after releasing the original request session.
+        await tasks()
+        result = await workforces.get_run_status(wf.id, dispatch["run_id"], user)
+        assert result["run_id"] == dispatch["run_id"]
+        assert result["status"] == "completed" and result["final_output"] == "combined report"
+        assert result["cost"] == 2
+        assert result["sub_missions"][1]["goal"] == SOURCE
+        assert result["sub_missions"][1]["depends_on"] == [
+            result["sub_missions"][0]["sub_mission_id"]
+        ]
+        for index in (0, 3, 4, 5):
+            prompt = llm.ainvoke.await_args_list[index].args[0][-1].content
+            assert SOURCE in prompt and DIRECTIVE in prompt
+        for index in (3, 4):
+            assert "opaque prior output" in llm.ainvoke.await_args_list[index].args[0][-1].content
+        child_goal = executor._execute_with_specialized_agents.await_args.args[1]
+        assert child_goal.startswith(SOURCE) and "opaque prior output" in child_goal
+        with factory() as db:
+            assert db.get(Workforce, wf.id).successful_runs == 1
+        with pytest.raises(HTTPException) as error:
+            await workforces.get_run_status("other-workforce", dispatch["run_id"], user)
+        assert error.value.status_code == 404
+        with pytest.raises(HTTPException) as error:
+            await workforces.get_run_status(
+                wf.id, dispatch["run_id"], {"tenant_id": "tenant-b", "user_id": "user-b"}
+            )
+        assert error.value.status_code == 403
+
+        rows = (
+            await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()
+        ).observations
+        collective = [row for row in rows if row.relationship == "reciprocal_expression"]
+        assert [row.origin for row in collective] == [
+            "nested:workforce",
+            "nested:workforce_child",
+            "nested:workforce_child",
+        ]
+        assert collective[-1].subject == sha256(SOURCE.encode()).hexdigest()
+        assert collective[-1].object == "resolved"
+        assert f"workforce_run:{dispatch['run_id']}" in collective[-1].context
+        assert (
+            f"sub_mission:{result['sub_missions'][1]['sub_mission_id']}" in collective[-1].context
+        )
+        assert all(row.polarity == "neutral" for row in rows)
+        assert not (
+            await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+        ).observations
+    finally:
+        sync_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_realizes_each_actual_occurrence(language_store, monkeypatch):
+    from sqlalchemy import update
+    from backend.core.scheduler.scheduler_service import SchedulerService
+    from backend.database.models import ScheduledJob
+
+    async with language_store() as session:
+        connection = await session.connection()
+        await connection.run_sync(lambda conn: ScheduledJob.__table__.create(conn))
+        await session.commit()
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(side_effect=[*_mission_model_responses(), *_mission_model_responses()])
+    executor, _ = _mission_host(monkeypatch, llm)
+    scheduler = SchedulerService(language_store, executor, None)
+    job = await scheduler.create_job(
+        tenant_id="tenant-a",
+        agent_id="agent-a",
+        created_by="user-a",
+        name="Recurring research",
+        trigger_type="interval",
+        interval_seconds=3600,
+        mission_payload={"objective": SOURCE, "user_id": "user-a", "budget": 7},
+        max_runs=2,
+    )
+    assert not (
+        await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()
+    ).observations
+    first = await scheduler.trigger_now(job["id"], "tenant-a")
+    async with language_store.begin() as session:
+        await session.execute(
+            update(ScheduledJob)
+            .where(ScheduledJob.id == job["id"])
+            .values(
+                mission_payload={
+                    "objective": "Write a Python function.",
+                    "user_id": "user-a",
+                    "budget": 7,
+                }
+            )
+        )
+    second = await scheduler._trigger_job(job["id"])
+    assert first != second
+    assert await scheduler._trigger_job(job["id"]) == ""
+    with pytest.raises(ValueError):
+        await scheduler.trigger_now(job["id"], "tenant-b")
+    for index in (0, 1):
+        prompt = llm.ainvoke.await_args_list[index].args[0][-1].content
+        assert SOURCE in prompt and DIRECTIVE in prompt
+    for index in (2, 3):
+        prompt = llm.ainvoke.await_args_list[index].args[0][-1].content
+        assert "Write a Python function." in prompt and "ILE bounded interpretation" not in prompt
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    collective = [row for row in rows if row.relationship == "reciprocal_expression"]
+    assert [row.object for row in collective] == ["resolved", "unresolved"]
+    assert all(
+        row.origin == "nested:scheduled_mission" and row.polarity == "neutral" for row in rows
+    )
+    for number, mission_id, row in zip((1, 2), (first, second), collective):
+        assert mission_id in row.context
+        assert f"scheduled_job:{job['id']}" in row.context
+        assert f"occurrence:{number}" in row.context
+    assert not (
+        await SQLAlchemyObservationStore(language_store, "tenant-b").snapshot()
+    ).observations
+    persisted = await scheduler.get_job(job["id"], "tenant-a")
+    assert persisted["run_count"] == 2 and persisted["last_run_mission_id"] == second
+    assert persisted["mission_payload"]["objective"] == "Write a Python function."
+
+
+@pytest.mark.asyncio
+async def test_workforce_retry_keeps_child_identity_and_distinct_attempts(
+    language_store, monkeypatch
+):
+    from backend.orchestration.workforce_coordinator import WorkforceCoordinator
+    from backend.orchestration import workforce_coordinator
+
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                content=json.dumps(
+                    {"sub_missions": [{"role": "researcher", "goal": SOURCE, "depends_on": []}]}
+                )
+            ),
+            *_mission_model_responses(),
+            *_mission_model_responses(),
+        ]
+    )
+    executor, service = _mission_host(monkeypatch, llm)
+    executor._execute_with_specialized_agents.side_effect = [
+        {"status": "FAILED", "output": "attempt failed", "cost": 0},
+        {"status": "SUCCESS", "output": "attempt succeeded", "cost": 1},
+    ]
+    monkeypatch.setattr(workforce_coordinator.asyncio, "sleep", AsyncMock())
+    coordinator = WorkforceCoordinator(service, executor, None, MagicMock())
+    result = await coordinator.run("wf-a", SOURCE, "tenant-a", "user-a", roles=["researcher"])
+    assert result["status"] == "completed"
+    assert result["sub_missions"][0]["retry_count"] == 1
+    rows = (await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()).observations
+    attempts = [
+        row
+        for row in rows
+        if row.relationship == "reciprocal_expression" and row.origin == "nested:workforce_child"
+    ]
+    assert len(attempts) == 2
+    assert attempts[0].context[1] != attempts[1].context[1]
+    assert attempts[0].context[2:] == attempts[1].context[2:]
+    assert all(row.object == "resolved" and row.polarity == "neutral" for row in attempts)
+    assert not any(
+        "attempt succeeded" in row.outcome or "attempt failed" in row.outcome for row in rows
+    )

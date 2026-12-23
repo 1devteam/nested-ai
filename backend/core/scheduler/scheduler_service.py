@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from backend.core.logging_config import get_logger, LoggerMixin
 from backend.database.models import ScheduledJob
+from backend.ile_engine.language import MissionLanguageInput
 
 logger = get_logger(__name__)
 
@@ -457,12 +458,18 @@ class SchedulerService(LoggerMixin):
                 },
             )
 
+            objective = mission_payload.get("objective", "Scheduled mission")
             result = await self._mission_executor.execute_mission(
                 mission_id=mission_id,
-                goal=mission_payload.get("objective", "Scheduled mission"),
+                goal=objective,
                 tenant_id=tenant_id,
                 user_id=mission_payload.get("user_id", "scheduler"),
                 budget=mission_payload.get("budget"),
+                language_input=MissionLanguageInput(
+                    source=objective,
+                    consumer="scheduled_mission",
+                    related_operations=(f"scheduled_job:{job_id}", f"occurrence:{run_count + 1}"),
+                ),
             )
 
             status = result.get("status", "COMPLETED") if result else "COMPLETED"

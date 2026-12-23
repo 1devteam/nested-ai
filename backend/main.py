@@ -231,8 +231,10 @@ async def lifespan(app: FastAPI):
 
         global _workforce_coordinator_ref
         _workforce_coordinator_ref = WorkforceCoordinator(
+            llm_service=llm_service,
             mission_executor=mission_executor,
             event_store=_event_store_ref,
+            marketplace=marketplace,
         )
         app.state.workforce_coordinator = _workforce_coordinator_ref
         logger.info("✅ WorkforceCoordinator initialised")
