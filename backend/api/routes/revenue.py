@@ -256,6 +256,7 @@ async def create_lead(
         notes=payload.notes,
         research_data=payload.research_data,
         tenant_id=tenant_id,
+        created_by=current_user["user_id"],
         status="new",
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
@@ -375,6 +376,7 @@ async def qualify_lead(
             lead=lead_record,
             value_proposition=payload.value_proposition,
             ideal_customer_profile=payload.ideal_customer_profile,
+            user_id=current_user["user_id"],
         )
         lead.qualification_score = score
         lead.qualification_notes = notes
@@ -530,6 +532,7 @@ async def run_deal_saga(
             ideal_customer_profile=payload.ideal_customer_profile,
             lead_data=lead_data,
             send_outreach=payload.send_outreach,
+            user_id=current_user["user_id"],
         )
 
         # Persist deal to DB if saga succeeded

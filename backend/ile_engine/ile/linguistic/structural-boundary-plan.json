@@ -1,0 +1,25 @@
+{
+  "subject": "8fef43b144078819c819fbceb215186a533327a4",
+  "scope": "in-process exploratory structural boundary verification, no implementation changes",
+  "oracle": "same-author architectural expectations; no independent qualification",
+  "cases": [
+    {"id":"S01","purpose":"direct lexical utilization","expected":"roofing"},
+    {"id":"S02","purpose":"actual shared lexical identity across digest, work and findings","expected":true},
+    {"id":"S03","purpose":"normal snapshot field assignment rejected","expected":"rejected"},
+    {"id":"S04","purpose":"unauthorized active lexical replacement must not alter semantics","expected":true},
+    {"id":"S05","purpose":"active snapshot replacement must not create version/behavior mismatch","expected":true},
+    {"id":"S06","purpose":"direct quantity rejects boolean","expected":"rejected"},
+    {"id":"S07","purpose":"direct quantity rejects fractional numeric input","expected":"rejected"},
+    {"id":"S08","purpose":"direct lexical invalid input rejected","expected":"rejected"},
+    {"id":"S09","purpose":"direct restriction invalid input rejected with contract error","expected":"rejected"},
+    {"id":"S10","purpose":"raw cross-tenant relation rejects foreign fact","expected":"invalid_scope"},
+    {"id":"S11","purpose":"scoped wrapper rejects foreign fact","expected":"invalid_scope"},
+    {"id":"S12","purpose":"advisory helper failure does not prevent otherwise known interpretation","expected":"roofing"},
+    {"id":"S13","purpose":"advisory helper failure does not prevent otherwise known production","expected":"Research 1 roofing companies in Dallas."},
+    {"id":"S14","purpose":"findings consumer operates without interpretation entry point","expected":"complete"},
+    {"id":"S15","purpose":"lexical loss prevents unsupported complete interpretation/production","expected":true},
+    {"id":"S16","purpose":"findings uses same lexical conversion without helper invocation (characterization)","expected":true},
+    {"id":"S17","purpose":"new isolated resource snapshot leaves existing subject unchanged","expected":true},
+    {"id":"S18","purpose":"resource loader imports no operational composition implementation","expected":true}
+  ]
+}

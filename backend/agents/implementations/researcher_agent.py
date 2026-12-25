@@ -16,6 +16,7 @@ from backend.agents.workflows.reasoning_graph import ReasoningWorkflow
 from backend.agents.tools.tool_registry import get_tool_registry
 from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.implementations.compliance_wrapper import ComplianceAwareMixin
+from backend.ile_engine.language import prepare_work_language
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ class ResearcherAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=7)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=7, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -76,6 +77,11 @@ class ResearcherAgent(ComplianceAwareMixin):
                 model=(self.llm.model_name if hasattr(self.llm, "model_name") else "unknown"),
             )
 
+            language = await prepare_work_language(
+                query, consumer="researcher", tenant_id=self.tenant_id, operation_id=self.agent_id
+            )
+            language_context = language.prompt_context() if language else ""
+
             # Step 1: Conduct initial web search (with compliance)
             search_results = await self._execute_tool_with_compliance(
                 tool_name="web_search",
@@ -94,7 +100,9 @@ class ResearcherAgent(ComplianceAwareMixin):
                 }
 
             # Step 2: Analyze and synthesize findings
-            synthesis_prompt = self._build_synthesis_prompt(query, search_results)
+            synthesis_prompt = self._build_synthesis_prompt(
+                query, search_results, language_context=language_context
+            )
 
             # Use reasoning workflow for deep analysis
             if depth == "deep":
@@ -144,7 +152,9 @@ class ResearcherAgent(ComplianceAwareMixin):
         )
         return assemble_prompt(role_prompt)
 
-    def _build_synthesis_prompt(self, query: str, search_results: Dict[str, Any]) -> str:
+    def _build_synthesis_prompt(
+        self, query: str, search_results: Dict[str, Any], *, language_context: str = ""
+    ) -> str:
         """Build a prompt for synthesizing search results."""
         sources_text = "\n\n".join(
             [
@@ -154,7 +164,7 @@ class ResearcherAgent(ComplianceAwareMixin):
         )
 
         return f"""Research Query: {query}
-
+{language_context}
 Sources:
 {sources_text}
 
@@ -205,7 +215,7 @@ class AnalystAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -225,13 +235,14 @@ class AnalystAgent(ComplianceAwareMixin):
         Execute an analysis task.
 
         Args:
-            task: Analysis task with 'data' and 'analysis_type'
+            task: Analysis task with 'data', 'analysis_type', and optional 'objective'
 
         Returns:
             Analysis results with insights
         """
         data = task.get("data", {})
         analysis_type = task.get("analysis_type", "descriptive")
+        objective = task.get("objective")
 
         try:
             # Record agent invocation
@@ -254,18 +265,55 @@ Provide:
 3. Anomalies or outliers
 4. Actionable recommendations"""
 
+            supplied_findings = None
+            if isinstance(objective, str) and objective.strip():
+                # The analyst's raw data and mode are separate from its language
+                # objective. Only explicit typed assertion rows can be rendered.
+                fields = {"id", "name", "category", "city", "evidence"}
+                records = (
+                    data
+                    if isinstance(data, list)
+                    and data
+                    and all(isinstance(row, dict) and fields <= row.keys() for row in data)
+                    else None
+                )
+                language = await prepare_work_language(
+                    objective,
+                    consumer="analyst",
+                    tenant_id=self.tenant_id,
+                    operation_id=self.agent_id,
+                    records=records,
+                )
+                analysis_objective += f"\n\nOriginal objective: {objective}"
+                if language:
+                    analysis_objective += language.prompt_context()
+                    if language.findings:
+                        supplied_findings = language.findings
+                        analysis_objective += (
+                            "\n\nILE report of supplied assertions (not verified findings):\n"
+                            + supplied_findings.text
+                        )
+
             analysis = await self.reasoning_workflow.run(analysis_objective)
 
             # Step 3: Perform calculations if needed
             calculations = await self._perform_calculations(data)
 
-            return {
+            result = {
                 "success": True,
                 "analysis_type": analysis_type,
                 "insights": analysis["final_answer"],
                 "calculations": calculations,
                 "data_summary": data_summary,
             }
+            if supplied_findings is not None:
+                result["supplied_findings"] = {
+                    "status": supplied_findings.status,
+                    "accepted": list(supplied_findings.accepted),
+                    "rejected": [list(row) for row in supplied_findings.rejected],
+                    "text": supplied_findings.text,
+                }
+            return result
 
         except Exception as e:
             logger.error(f"Analysis task failed: {e}")
@@ -320,7 +368,7 @@ class DeveloperAgent(ComplianceAwareMixin):
         self.tenant_id = tenant_id
 
         # Initialize reasoning workflow
-        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5)
+        self.reasoning_workflow = ReasoningWorkflow(llm=llm, max_iterations=5, tenant_id=tenant_id)
 
         # Get tools
         self.tool_registry = get_tool_registry()
@@ -387,10 +435,17 @@ class DeveloperAgent(ComplianceAwareMixin):
         )
         system_prompt = assemble_prompt(role_prompt)
 
+        language = await prepare_work_language(
+            specification,
+            consumer="developer",
+            tenant_id=self.tenant_id,
+            operation_id=self.agent_id,
+        )
+        language_context = language.prompt_context() if language else ""
         user_prompt = f"""Generate Python code for the following specification:
 
 {specification}
-
+{language_context}
 Provide complete, runnable code with comments."""
 
         messages = [

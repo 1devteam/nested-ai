@@ -20,12 +20,17 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.governance import assemble_prompt
 from backend.core.logging_config import get_logger
+from backend.ile_engine.language import (
+    MissionLanguageInput,
+    WorkforceLanguageInput,
+    prepare_work_language,
+)
 
 logger = get_logger(__name__)
 
@@ -178,9 +183,12 @@ class WorkforceCoordinator:
         goal: str,
         tenant_id: str,
         user_id: str,
-        roles: Optional[List[str]] = None,
+        roles: Optional[Sequence[str | AgentRole]] = None,
         pipeline_type: str = "sequential",
         budget: Optional[float] = None,
+        *,
+        run_id: str | None = None,
+        language_input: WorkforceLanguageInput | None = None,
     ) -> Dict[str, Any]:
         """
         Execute a full workforce run for the given goal.
@@ -194,11 +202,15 @@ class WorkforceCoordinator:
                    [researcher, analyst, writer].
             pipeline_type: "sequential" | "parallel" | "mixed".
             budget: Optional credit budget cap.
+            run_id: Optional host-assigned execution locator for background dispatch.
+            language_input: Internal provenance for a composed commercial prompt.
 
         Returns:
             Dict with run_id, status, output, cost, agents_used, sub_missions.
         """
-        run_id = str(uuid.uuid4())
+        run_id = run_id or str(uuid.uuid4())
+        if run_id in self._runs:
+            raise ValueError("workforce run identity already exists")
         run = WorkforceRun(
             run_id=run_id,
             workforce_id=workforce_id,
@@ -225,17 +237,33 @@ class WorkforceCoordinator:
 
             # Phase 1: Commander decomposes goal into sub-missions
             run.status = WorkforceStatus.PLANNING
-            effective_roles = roles or [
-                AgentRole.RESEARCHER,
-                AgentRole.ANALYST,
-                AgentRole.WRITER,
-            ]
+            effective_roles = (
+                [AgentRole(role) for role in roles]
+                if roles
+                else [
+                    AgentRole.RESEARCHER,
+                    AgentRole.ANALYST,
+                    AgentRole.WRITER,
+                ]
+            )
+            language = await prepare_work_language(
+                language_input.source if language_input else goal,
+                consumer=language_input.consumer if language_input else "workforce",
+                tenant_id=tenant_id,
+                operation_id=run_id,
+                related_operations=(
+                    f"workforce:{workforce_id}",
+                    *(language_input.related_operations if language_input else ()),
+                ),
+            )
+            language_context = language.prompt_context() if language else ""
             plan = await self._plan(
                 run_id=run_id,
                 goal=goal,
                 tenant_id=tenant_id,
                 roles=effective_roles,
                 pipeline_type=pipeline_type,
+                language_context=language_context,
             )
             run.plan = plan
             for sm in plan.sub_missions:
@@ -247,7 +275,9 @@ class WorkforceCoordinator:
 
             # Phase 3: Aggregate results
             run.status = WorkforceStatus.AGGREGATING
-            final_output = await self._aggregate(run=run, tenant_id=tenant_id)
+            final_output = await self._aggregate(
+                run=run, tenant_id=tenant_id, language_context=language_context
+            )
             run.final_output = final_output
 
             # Determine final status
@@ -317,6 +347,8 @@ class WorkforceCoordinator:
         tenant_id: str,
         roles: List[AgentRole],
         pipeline_type: str,
+        *,
+        language_context: str = "",
     ) -> WorkforcePlan:
         """
         Use the Commander LLM to decompose the goal into typed sub-missions.
@@ -336,7 +368,7 @@ class WorkforceCoordinator:
 
         user_prompt = f"""
 Goal: {goal}
-
+{language_context}
 Available agent roles: {role_list}
 Pipeline type: {pipeline_type}
 
@@ -519,6 +551,14 @@ Rules:
                     goal=enriched_goal,
                     tenant_id=tenant_id,
                     user_id=user_id,
+                    language_input=MissionLanguageInput(
+                        source=sub_mission.goal,
+                        consumer="workforce_child",
+                        related_operations=(
+                            f"workforce_run:{run.run_id}",
+                            f"sub_mission:{sub_mission.sub_mission_id}",
+                        ),
+                    ),
                 )
 
                 if result.get("status") in ("COMPLETED", "SUCCESS"):
@@ -580,6 +620,8 @@ Rules:
         self,
         run: WorkforceRun,
         tenant_id: str,
+        *,
+        language_context: str = "",
     ) -> str:
         """
         Synthesise the outputs of all completed sub-missions into a final
@@ -610,7 +652,7 @@ Rules:
         )
         system_prompt = assemble_prompt(synthesiser_role)
         user_prompt = (
-            f"Original goal: {run.goal}\n\n"
+            f"Original goal: {run.goal}\n{language_context}\n"
             f"Team outputs:\n{outputs_block}\n\n"
             f"Synthesise these into a final report."
         )

@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.api.routes.auth import get_current_user
-from backend.database import get_db
+from backend.database import get_db, SessionLocal
 from backend.database.models import Agent, Workforce, WorkforceMember
 
 logger = logging.getLogger(__name__)
@@ -200,8 +200,8 @@ async def create_workforce(
         id=f"wf_{uuid.uuid4().hex[:16]}",
         name=payload.name,
         description=payload.description,
-        tenant_id=current_user.tenant_id,
-        created_by=current_user.id,
+        tenant_id=current_user["tenant_id"],
+        created_by=current_user["user_id"],
         roles=[r.dict() for r in payload.roles],
         pipeline_type=payload.pipeline_type,
         default_budget=payload.default_budget,
@@ -216,7 +216,7 @@ async def create_workforce(
     db.commit()
     db.refresh(wf)
 
-    logger.info(f"Workforce created: {wf.id} by user {current_user.id}")
+    logger.info(f"Workforce created: {wf.id} by user {current_user['user_id']}")
     return _workforce_to_response(wf)
 
 
@@ -227,7 +227,7 @@ async def list_workforces(
     db: Session = Depends(get_db),
 ) -> List[WorkforceResponse]:
     """List all workforces for the current tenant."""
-    query = db.query(Workforce).filter(Workforce.tenant_id == current_user.tenant_id)
+    query = db.query(Workforce).filter(Workforce.tenant_id == current_user["tenant_id"])
     if not include_inactive:
         query = query.filter(Workforce.is_active.is_(True))
 
@@ -246,7 +246,7 @@ async def get_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -270,7 +270,7 @@ async def update_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -304,7 +304,7 @@ async def delete_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -334,7 +334,7 @@ async def add_member(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -349,7 +349,7 @@ async def add_member(
         db.query(Agent)
         .filter(
             Agent.id == payload.agent_id,
-            Agent.tenant_id == current_user.tenant_id,
+            Agent.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -396,7 +396,9 @@ async def remove_member(
     """Remove a member from a workforce (soft-delete)."""
     member = (
         db.query(WorkforceMember)
+        .join(Workforce, WorkforceMember.workforce_id == Workforce.id)
         .filter(
+            Workforce.tenant_id == current_user["tenant_id"],
             WorkforceMember.id == member_id,
             WorkforceMember.workforce_id == workforce_id,
         )
@@ -432,7 +434,7 @@ async def run_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
             Workforce.is_active.is_(True),
         )
         .first()
@@ -453,7 +455,7 @@ async def run_workforce(
     # Determine roles from workforce config
     roles = [r.get("role") for r in (wf.roles or []) if r.get("role")]
     pipeline_type = payload.pipeline_type or wf.pipeline_type
-    budget = payload.budget or wf.default_budget
+    budget = payload.budget if payload.budget is not None else wf.default_budget
 
     # Update run stats
     wf.total_runs += 1
@@ -461,38 +463,46 @@ async def run_workforce(
     wf.updated_at = datetime.utcnow()
     db.commit()
 
+    # Assign the actual coordinator identity before background dispatch.
+    run_id = f"run_{uuid.uuid4().hex}"
+    tenant_id = current_user["tenant_id"]
+    user_id = current_user["user_id"]
+
     # Dispatch as background task so the HTTP response is immediate
     async def _run_and_update():
         result = await coordinator.run(
             workforce_id=workforce_id,
             goal=payload.goal,
-            tenant_id=current_user.tenant_id,
-            user_id=current_user.id,
+            tenant_id=tenant_id,
+            user_id=user_id,
             roles=roles,
             pipeline_type=pipeline_type,
             budget=budget,
+            run_id=run_id,
         )
-        # Update success/failure counters
+        # The request session is not owned by the background task.
         try:
-            wf_db = db.query(Workforce).filter(Workforce.id == workforce_id).first()
-            if wf_db:
-                if result.get("status") in ("completed",):
-                    wf_db.successful_runs += 1
-                else:
-                    wf_db.failed_runs += 1
-                db.commit()
+            with SessionLocal() as session:
+                wf_db = (
+                    session.query(Workforce)
+                    .filter(Workforce.id == workforce_id, Workforce.tenant_id == tenant_id)
+                    .first()
+                )
+                if wf_db:
+                    if result.get("status") in ("completed",):
+                        wf_db.successful_runs += 1
+                    else:
+                        wf_db.failed_runs += 1
+                    session.commit()
         except Exception as exc:
             logger.warning(f"Failed to update workforce run stats: {exc}")
 
     background_tasks.add_task(_run_and_update)
 
-    # Generate a deterministic run_id preview (coordinator will assign the real one)
-    preview_run_id = f"run_{uuid.uuid4().hex[:16]}"
-
     return {
         "message": "Workforce run started",
         "workforce_id": workforce_id,
-        "run_id": preview_run_id,
+        "run_id": run_id,
         "goal": payload.goal,
         "roles": roles,
         "pipeline_type": pipeline_type,
@@ -520,14 +530,14 @@ async def get_run_status(
         )
 
     run = coordinator.get_run(run_id)
-    if not run:
+    if not run or run.get("workforce_id") != workforce_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Run {run_id} not found",
         )
 
     # Tenant isolation check
-    if run.get("tenant_id") != current_user.tenant_id:
+    if run.get("tenant_id") != current_user["tenant_id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied",

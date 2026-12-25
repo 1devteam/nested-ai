@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "provenance": "Hand-authored bounded business simulation seed; inherited pass-06 vocabulary plus explicit experimental additions; not an external dictionary or verified ontology.",
+  "concepts": [
+    {
+      "id": "roofing",
+      "aliases": [
+        "roofing companies",
+        "roofers",
+        "roofing company"
+      ],
+      "definition": "Businesses providing roofing services."
+    },
+    {
+      "id": "plumbing",
+      "aliases": [
+        "plumbing companies",
+        "plumbers",
+        "plumber"
+      ],
+      "definition": "Businesses providing plumbing services."
+    },
+    {
+      "id": "hvac",
+      "aliases": [
+        "hvac companies",
+        "hvac contractors",
+        "hvac contractor"
+      ],
+      "definition": "Businesses providing heating, ventilation and air conditioning services."
+    },
+    {
+      "id": "electrical",
+      "aliases": [
+        "electrical companies",
+        "electricians",
+        "electrical contractor"
+      ],
+      "definition": "Businesses providing electrical services."
+    },
+    {
+      "id": "landscaping",
+      "aliases": [
+        "landscaping companies",
+        "landscapers",
+        "landscaping company"
+      ],
+      "definition": "Businesses providing landscaping services."
+    }
+  ],
+  "number_words": [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten"
+  ],
+  "cities": [
+    "Dallas",
+    "Austin",
+    "San Antonio",
+    "Houston",
+    "Fort Worth"
+  ],
+  "restrictions": {
+    "verbs": [
+      "contact",
+      "call",
+      "email"
+    ],
+    "targets": [
+      "them",
+      "anyone"
+    ],
+    "negative_forms": [
+      "do not",
+      "don't"
+    ]
+  },
+  "reference": {
+    "grammar": [
+      "objective",
+      "quantity",
+      "concept",
+      "location",
+      "restriction",
+      "revision"
+    ],
+    "relations": [
+      "in",
+      "near",
+      "not"
+    ],
+    "morphology": "Explicit alias forms only; no general inflection rules.",
+    "context": "Objective-local and expression-global scope; general discourse unresolved.",
+    "expressions": [
+      "find",
+      "research",
+      "actually, make it"
+    ],
+    "polarity": [
+      "not",
+      "excluding",
+      "except"
+    ],
+    "limitations": [
+      "No general English dictionary",
+      "No independent semantic adjudication",
+      "No entity identity proof",
+      "No learned entries"
+    ]
+  }
+}

@@ -155,11 +155,18 @@ async def lifespan(app: FastAPI):
 
     # Initialize Event Bus
     logger.info("Initializing NATS Event Bus...")
-    event_bus = NATSEventBus(settings.NATS_URL)
+    event_bus = NATSEventBus(
+        settings.NATS_URL,
+        connect_budget=settings.NATS_CONNECT_BUDGET_SECONDS,
+        max_reconnect_attempts=settings.NATS_MAX_RECONNECT_ATTEMPTS,
+    )
     if settings.NATS_ENABLED:
         try:
             await event_bus.connect()
-            logger.info("✅ NATS Event Bus connected")
+            if event_bus.nc is not None:
+                logger.info("✅ NATS Event Bus connected")
+            else:
+                logger.info("NATS unavailable, local delivery active")
         except Exception as e:
             logger.warning(f"NATS connection failed, using stub mode: {e}")
     else:
@@ -209,21 +216,6 @@ async def lifespan(app: FastAPI):
     except Exception as _vault_err:
         logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
 
-    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
-    logger.info("Initializing RevenueAgent...")
-    try:
-        from backend.orchestration.revenue_agent import RevenueAgent
-
-        global _revenue_agent_ref
-        _revenue_agent_ref = RevenueAgent(
-            llm_service=llm_service,
-            event_store=_event_store_ref,
-        )
-        app.state.revenue_agent = _revenue_agent_ref
-        logger.info("✅ RevenueAgent initialised")
-    except Exception as _rev_err:
-        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
-
     # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
     logger.info("Initializing WorkforceCoordinator...")
     try:
@@ -231,13 +223,32 @@ async def lifespan(app: FastAPI):
 
         global _workforce_coordinator_ref
         _workforce_coordinator_ref = WorkforceCoordinator(
+            llm_service=llm_service,
             mission_executor=mission_executor,
             event_store=_event_store_ref,
+            marketplace=marketplace,
         )
         app.state.workforce_coordinator = _workforce_coordinator_ref
         logger.info("✅ WorkforceCoordinator initialised")
     except Exception as _wfc_err:
         logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
+
+    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
+    logger.info("Initializing RevenueAgent...")
+    try:
+        from backend.orchestration.revenue_agent import RevenueAgent
+
+        global _revenue_agent_ref
+        if _workforce_coordinator_ref is None:
+            raise RuntimeError("WorkforceCoordinator unavailable")
+        _revenue_agent_ref = RevenueAgent(
+            workforce_coordinator=_workforce_coordinator_ref,
+            event_store=_event_store_ref,
+        )
+        app.state.revenue_agent = _revenue_agent_ref
+        logger.info("✅ RevenueAgent initialised")
+    except Exception as _rev_err:
+        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
 
     # Initialize SchedulerService (APScheduler-backed recurring missions)
     logger.info("Initializing SchedulerService...")
