@@ -106,8 +106,7 @@ Nested's existing path unchanged.
 
 The findings renderer is connected only where supplied assertion rows
 already match the typed contract. Generic web search results lack that
-contract and are not coerced into findings. Resource acquisition/activation
-remains. Developer debug/review/test code stays outside the bounded
+contract and are not coerced into findings. Resource acquisition/activation is connected in P05-G (below). Developer debug/review/test code stays outside the bounded
 natural-language grammar. Downstream specialized agents retain the existing
 enriched goal contract; this pass separates assigned text from prior work
 at the child mission interpretation boundary. Existing workforce budget
@@ -124,3 +123,43 @@ change does not silently discard historical evidence or assert indefinite storag
 Native dictionary ABI is included in both Dockerfiles; a Docker image has not
 been built locally. Broader live host and deployment verification remains separate
 from these source-level tests.
+
+## P05-G — connected native resource lifecycle
+
+The existing ILE pin is unchanged. `ObservedCooperation` replaces the bare
+`ReconciledCooperation` construction in the shared `prepare_work_language` path;
+it uses the same inherited reciprocal mechanisms and records the lexical owner's
+actual rejected calls. Hashed lexical gaps, the exact source hash, work identity,
+resource digest and installation/epoch binding are recorded in the existing
+tenant observation frame; they remain neutral, not learned facts.
+
+`acquisition.propose_from_work` reads that same host ledger, requires a still-active
+correlated gap from the current generation, replays the original work and calls
+ILE's pinned owner/collective acquisition functions. Explicit clarifications
+remain claims. `EvolutionaryOverseer` remains the **only** resource activation
+owner; its existing deterministic replay, distinct reviewer/authority signatures,
+parent CAS, retained generations and rollback are preserved. Normal work only
+reads a pinned, verified generation, with no private signing key or extra
+execution/approval gate. After activation subsequent work consumes the new
+generation automatically; rollback restores the original bytes at a new epoch.
+Missing/invalid configured installations yield no ILE directive, never a silent
+fall-back to an earlier learned generation or a new authorization decision.
+
+The resource authority retains the upstream local SQLite/anchor contract for
+its resource history only. Nested's PostgreSQL/SQLAlchemy host-owned tenant
+observation ledger remains authoritative for observations; no new host database,
+mission-state owner, migration, or provider effect is introduced. Separate
+trusted per-tenant installations are selected by a digest of the existing tenant
+ID. The current local installation contract is not a distributed deployment
+claim. See [operator procedures](ILE-RESOURCE-LIFECYCLE.md).
+
+Fixture evidence: existing 27 focused tests preserved. A lifecycle witness
+qualifies the actual ILE candidate against 100 frozen comparison cases, 18
+structural controls, 24 fixed controls and alias/semantic controls, then runs
+30 held-out work inputs through actual Nested ResearcherAgent (15) and
+MissionExecutor Guardian/Commander (15), with mocked model/provider boundaries.
+Wrong clarification, missing/foreign/stale/withdrawn evidence, wrong reviewer,
+stale proposal, rollback, tenant isolation and retained unrelated understanding
+are checked. Neutral operation observations do not become hypotheses. No
+independent provider outcome receipt or live effect, generalized language
+learning, or deployment proof is implied.

@@ -64,4 +64,4 @@ The existing repository documentation describes the project as **proprietary**; 
 
 ## ILE integration
 
-Nested's tenant-scoped durable observation and induction foundation is documented in [`docs/NESTED-ILE-INTEGRATION.md`](docs/NESTED-ILE-INTEGRATION.md). It does not yet learn from mission outcomes; that requires a separately traced and verified host evidence producer.
+Nested’s tenant-scoped observation, induction, reciprocal language and resource evolution integration is documented in [`docs/NESTED-ILE-INTEGRATION.md`](docs/NESTED-ILE-INTEGRATION.md). See the [resource lifecycle runbook](docs/ILE-RESOURCE-LIFECYCLE.md) for bounded acquisition from observed work and qualified activation. Mission outcomes are not automatically admitted as semantic evidence.

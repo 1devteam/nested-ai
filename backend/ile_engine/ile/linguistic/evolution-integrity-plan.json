@@ -1,0 +1,101 @@
+{
+  "parent": "ed36dfc641137a0be180fb9f58320a3adb92e535",
+  "scope": "Resource alias additions only, or exact retained rollback. One trusted local installation anchor; no global distributed authority or code evolution claim.",
+  "oracle": "Same-author frozen expectations. Separate evaluator and simulated reviewer keys do not constitute independent semantic review.",
+  "qualification": {
+    "compatibility_cases": 100,
+    "candidate_structural_cases": 18,
+    "fixed_relation_resource_cases": 24,
+    "alias_probe": "For every candidate alias, interpret Find 2 <alias> in Dallas. Do not contact anyone. with the correct concept and exact canonical directive, preserve scope on re-ingestion; new aliases must previously abstain. For rollback re-evaluate all restored aliases; deliberately removed aliases are documented. No non-alias resource change may activate."
+  },
+  "cases": [
+    {
+      "id": "I01",
+      "test": "test_duplicate_label_replay",
+      "expected": "fresh independent installation with same label and keys rejects original signed proposal"
+    },
+    {
+      "id": "I02",
+      "test": "test_copied_database",
+      "expected": "copied database cannot activate under original anchor"
+    },
+    {
+      "id": "I03",
+      "test": "test_copied_anchor_and_database",
+      "expected": "copy of both files cannot activate at another path"
+    },
+    {
+      "id": "I04",
+      "test": "test_missing_anchor",
+      "expected": "missing trusted anchor blocks reads and activation without affecting pinned resources"
+    },
+    {
+      "id": "I05",
+      "test": "test_anchor_reuse",
+      "expected": "same trusted anchor cannot bootstrap another database"
+    },
+    {
+      "id": "I06",
+      "test": "test_replaced_database",
+      "expected": "replacement file at same path cannot inherit original file identity"
+    },
+    {
+      "id": "I07",
+      "test": "test_false_counts",
+      "expected": "valid reviewer signature over old passing counts cannot activate"
+    },
+    {
+      "id": "I08",
+      "test": "test_false_full_artifact",
+      "expected": "valid reviewer signature over modified observed output cannot activate"
+    },
+    {
+      "id": "I09",
+      "test": "test_regressive_resource",
+      "expected": "resource removing roofing cannot activate even with signed fabricated receipt"
+    },
+    {
+      "id": "I10",
+      "test": "test_executable_identity",
+      "expected": "signed artifact with changed executable digest rejected"
+    },
+    {
+      "id": "I11",
+      "test": "test_plan_identity",
+      "expected": "signed artifact with changed frozen plan digest rejected"
+    },
+    {
+      "id": "I12",
+      "test": "test_actual_receipt",
+      "expected": "recomputed full artifact authorizes exact candidate; retained artifact matches; all 100 and 42 cases and aliases present"
+    },
+    {
+      "id": "I13",
+      "test": "test_non_alias_change",
+      "expected": "even schema-valid changed business definition rejected pending scope-specific qualification"
+    },
+    {
+      "id": "I14",
+      "test": "test_alias_semantic_failure",
+      "expected": "unusable conjunction-bearing alias fails real interpretation and cannot activate"
+    },
+    {
+      "id": "I15",
+      "test": "test_rollback_receipt",
+      "expected": "rollback qualified against current and target; old artifact cannot be reused"
+    },
+    {
+      "id": "I16",
+      "test": "test_policy_tamper",
+      "expected": "database policy replacement is rejected against external anchor"
+    }
+  ],
+  "stop": "Preserve failures. Re-run prior 146 tests at original revision, all adapted active controls, prior 12 adverse controls and 42 structural controls. Same-author experiments and trusted anchor/filesystem do not qualify global uniqueness, hostile processes, power-loss recovery, code evolution or independent evidence truth.",
+  "bounds": {
+    "total_aliases": 64,
+    "alias_characters": 100,
+    "candidate_bytes": 100000,
+    "artifact_bytes": 1000000,
+    "installation_boundary": "trusted explicitly configured external anchor, local canonical path and file device/inode; provisioning and filesystem administrator trusted"
+  }
+}

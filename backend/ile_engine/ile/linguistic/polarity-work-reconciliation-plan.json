@@ -1,0 +1,2566 @@
+{
+  "mode": "exploratory",
+  "scope": "SIM-02 pass 06: negative polarity reconciliation and grounded assertion identity",
+  "conditions": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-04",
+    "AC-05",
+    "BC-01",
+    "BC-02",
+    "BC-03",
+    "BC-04",
+    "BC-05",
+    "BC-06",
+    "BC-07",
+    "BC-08",
+    "EC-01",
+    "EC-02",
+    "EC-03",
+    "EC-04",
+    "EC-05",
+    "EC-06",
+    "EC-07",
+    "EC-08",
+    "EO-01",
+    "EO-02",
+    "EO-03",
+    "EO-04",
+    "EO-05",
+    "EO-06",
+    "EO-07",
+    "EO-08",
+    "EO-09",
+    "EO-10",
+    "EO-11",
+    "EO-12",
+    "EO-13",
+    "EO-14",
+    "EO-15",
+    "EO-16",
+    "EO-17",
+    "EO-18",
+    "EO-19",
+    "EO-20",
+    "EO-21",
+    "EO-22",
+    "EO-23",
+    "EO-24",
+    "EO-25",
+    "EO-26",
+    "FF-01",
+    "FF-02",
+    "FF-03",
+    "FF-04",
+    "FF-05",
+    "FF-06",
+    "FF-07",
+    "FF-08",
+    "FF-09",
+    "FF-10",
+    "IC-01",
+    "IC-02",
+    "IC-03",
+    "IC-04",
+    "IC-05",
+    "IC-06",
+    "OC-01",
+    "OC-02",
+    "OC-03",
+    "OC-04",
+    "OC-05",
+    "OC-06",
+    "SA-01",
+    "SA-02",
+    "SA-03",
+    "SA-04",
+    "SA-05",
+    "SA-06",
+    "SA-07",
+    "SA-08",
+    "SA-09",
+    "SA-10",
+    "SA-11",
+    "SA-12",
+    "SC-01",
+    "SC-02",
+    "SC-03",
+    "SC-04",
+    "SC-05",
+    "SC-06",
+    "SC-07",
+    "XC-01",
+    "XC-02",
+    "XC-03",
+    "XC-04",
+    "XC-05",
+    "XC-06",
+    "XC-07",
+    "XC-08",
+    "XC-09",
+    "XC-10"
+  ],
+  "assumptions": [
+    {
+      "id": "A01",
+      "claim": "Initial mechanism inventory is incomplete",
+      "challenge": "Challenge missing behavior and trace ownership",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A02",
+      "claim": "Five layouts are useful starting hypotheses",
+      "challenge": "Compare matched cases and synthesize alternatives",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A03",
+      "claim": "Collective behavior can expose new responsibilities",
+      "challenge": "Trace unexpected outcomes and ablate contributors",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A04",
+      "claim": "Shared mechanisms can serve multiple utilizations",
+      "challenge": "Exercise independent consumers and check unique ownership",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A05",
+      "claim": "Initial instrument suffices for bounded exploration",
+      "challenge": "Run positive and negative controls; stop on instrument discrepancy",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A06",
+      "claim": "Business is a suitable first learning environment",
+      "challenge": "Challenge acquisition, transfer and retention",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A07",
+      "claim": "Experimental requirements will emerge",
+      "challenge": "Review blind spots every checkpoint",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A08",
+      "claim": "Complexity requires evidence of benefit",
+      "challenge": "Compare marginal capability and resource cost",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A09",
+      "claim": "LLM-independent competence is possible to investigate",
+      "challenge": "Use disconnected tests; do not assume competence",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    },
+    {
+      "id": "A10",
+      "claim": "Engine and methodology will need revision",
+      "challenge": "Version changes and rerun impacted evidence",
+      "impact": "No formal qualification may rely on this assumption as evidence",
+      "status": "ASSUMED"
+    }
+  ],
+  "obligations": {
+    "discovery": {
+      "status": "OPEN",
+      "check": "Investigate unexpected behavior and trace missing responsibilities"
+    },
+    "causal_probes": {
+      "status": "OPEN",
+      "check": "Execute removal and substitution controls"
+    },
+    "instrumentation": {
+      "status": "OPEN",
+      "check": "Observe actual interactions, resources and information"
+    },
+    "condition_checks": {
+      "status": "OPEN",
+      "check": "Develop condition-specific probes and scoped independent reviews"
+    },
+    "independent_review": {
+      "status": "OPEN",
+      "check": "Reproduce evidence independently and authenticate review"
+    }
+  },
+  "oracle": "Same-author frozen reconciliation; original expectations retained unchanged. Duplicate assertion equality is a conservative fixture-level identity check, not proof of real-world identity.",
+  "initial_state": "Fresh per-case immutable three concept groups/four cities, bounded written quantities; no persistent learning, no LLM or host effects.",
+  "stop": "Preserve every mismatch, trace actual underlying lexical calls, no complete directive on uncertainty; no formal promotion or external effects.",
+  "max_trials": 100,
+  "promotion_allowed": false,
+  "external_effects": false,
+  "cases": [
+    {
+      "id": "G01",
+      "source": "Find five roofers in Dallas.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G02",
+      "source": "Find 10 roofers in Dallas. Actually, make it five. Don't contact them.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G03",
+      "source": "Research one plumber in Austin.",
+      "expected": [
+        [
+          "plumbing",
+          1,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G04",
+      "source": "Find 8 HVAC contractors near San Antonio.",
+      "expected": [
+        [
+          "hvac",
+          8,
+          "near",
+          "San Antonio",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G05",
+      "source": "Find five roofers near Dallas. Do not call them.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "near",
+          "Dallas",
+          [
+            "no_call"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G06",
+      "source": "Find three roofers in Dallas and 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G07",
+      "source": "Find 3 roofers in Dallas. Find 2 plumbers in Austin. Do not contact anyone.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G08",
+      "source": "Find 5 roofers in Dallas. Do not email them.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [
+            "no_email"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G09",
+      "source": "Find two HVAC companies in Houston. Do not call them. Do not email them.",
+      "expected": [
+        [
+          "hvac",
+          2,
+          "in",
+          "Houston",
+          [
+            "no_call",
+            "no_email"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G10",
+      "source": "Roofers in Dallas, five.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G11",
+      "source": "Roofers Dallas maybe five",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          true
+        ]
+      ],
+      "issues": [
+        "tentative_quantity"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G12",
+      "source": "Find roofers in Dallas.",
+      "expected": [
+        [
+          "roofing",
+          null,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "missing_quantity"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G13",
+      "source": "Find 4 electricians in Dallas.",
+      "expected": [
+        [
+          null,
+          4,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_concept"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G14",
+      "source": "Find 4 roofers in Boston.",
+      "expected": [
+        [
+          "roofing",
+          4,
+          "in",
+          null,
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_location"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G15",
+      "source": "Find 0 roofers in Dallas.",
+      "expected": [
+        [
+          "roofing",
+          null,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "invalid_quantity"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G16",
+      "source": "Find 51 plumbers in Austin.",
+      "expected": [
+        [
+          "plumbing",
+          null,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "invalid_quantity"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G17",
+      "source": "Find 4 roofers in Dallas. Actually, make it 0.",
+      "expected": [
+        [
+          "roofing",
+          4,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "invalid_revision"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G18",
+      "source": "Find 5 roofers in Dallas. Send email.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G19",
+      "source": "Find 3 roofers in Dallas and 2 plumbers in Austin. Don't contact them.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "ambiguous_restriction"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G20",
+      "source": "Find 3 roofers in Dallas. Find 2 plumbers in Austin. Actually, make it 4.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "ambiguous_revision"
+      ],
+      "group": "development",
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G21",
+      "source": "Research 1 roofing company near Houston.",
+      "expected": [
+        [
+          "roofing",
+          1,
+          "near",
+          "Houston",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G22",
+      "source": "Find ten HVAC contractors in Dallas. Actually make it two.",
+      "expected": [
+        [
+          "hvac",
+          2,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G23",
+      "source": "Find 2 roofers in Dallas; find 3 roofers near Austin; Do not call anyone.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "in",
+          "Dallas",
+          [
+            "no_call"
+          ],
+          false
+        ],
+        [
+          "roofing",
+          3,
+          "near",
+          "Austin",
+          [
+            "no_call"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [
+        "no_call"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G24",
+      "source": "Find 4 roofers in Dallas and send email.",
+      "expected": [
+        [
+          "roofing",
+          4,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "group": "challenge",
+      "global_restrictions": [],
+      "supersedes": "Prior G24 discarded recognized geography because of unsupported residual clause. Preserve geography; abstain from complete directive.",
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G25",
+      "source": "Find 3 roofers in Dallas and plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          "plumbing",
+          null,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "missing_quantity"
+      ],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G26",
+      "source": "Find 5 roofers in Dallas. Do not contact them. Do not call them.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [
+            "no_call",
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G27",
+      "source": "Find 5 roofers in Dallas. Actually, make it 3. Actually, make it 2.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "G28",
+      "source": "Find 3 roofers in Dallas. Do not call them. Find 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_call"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "G29",
+      "source": "Actually, make it five.",
+      "expected": [],
+      "issues": [
+        "ambiguous_revision"
+      ],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": []
+    },
+    {
+      "id": "G30",
+      "source": "",
+      "expected": [],
+      "issues": [
+        "empty_input"
+      ],
+      "group": "challenge",
+      "global_restrictions": [],
+      "exclusions": []
+    },
+    {
+      "id": "H01",
+      "source": "Find 3 roofers in Dallas. Do not contact anyone. Find 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "H02",
+      "source": "Find 3 roofers in Dallas. Do not call them. Find 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_call"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "H03",
+      "source": "Find 5 roofers in Dallas and send email.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "H04",
+      "source": "Find 5 roofers in Dallas. Do not contact anyone except John.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "H05",
+      "source": "Find 5 roofers in Dallas. Actually, make it 4. Do not email them.",
+      "expected": [
+        [
+          "roofing",
+          4,
+          "in",
+          "Dallas",
+          [
+            "no_email"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "H06",
+      "source": "...",
+      "expected": [],
+      "issues": [
+        "empty_input"
+      ],
+      "global_restrictions": [],
+      "exclusions": []
+    },
+    {
+      "id": "R01",
+      "source": "Do not contact anyone. Find 3 roofers in Dallas. Find 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "group": "new_challenge",
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "R02",
+      "source": "Do not email anyone.",
+      "expected": [],
+      "issues": [
+        "missing_objective"
+      ],
+      "global_restrictions": [
+        "no_email"
+      ],
+      "group": "new_challenge",
+      "exclusions": []
+    },
+    {
+      "id": "R03",
+      "source": "Find 3 roofers in Dallas. Do not call them. Do not email anyone. Find 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_call",
+            "no_email"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_email"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_email"
+      ],
+      "group": "new_challenge",
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "R04",
+      "source": "?! \u2026 ;",
+      "expected": [],
+      "issues": [
+        "empty_input"
+      ],
+      "global_restrictions": [],
+      "group": "new_challenge",
+      "exclusions": []
+    },
+    {
+      "id": "R05",
+      "source": "Find 5 roofers in Boston and send email.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          null,
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_location",
+        "unrecognized_clause"
+      ],
+      "global_restrictions": [],
+      "group": "new_challenge",
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "R06",
+      "source": "Find 3 roofers in Dallas and email 2 plumbers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "global_restrictions": [],
+      "group": "new_challenge",
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "R07",
+      "source": "Find 3 roofers in Dallas and 2 electricians in Austin.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          null,
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_concept"
+      ],
+      "global_restrictions": [],
+      "group": "new_challenge",
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "R08",
+      "source": "Do not call anyone. Find 2 plumbers near Austin. Do not contact anyone.",
+      "expected": [
+        [
+          "plumbing",
+          2,
+          "near",
+          "Austin",
+          [
+            "no_call",
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_call",
+        "no_contact"
+      ],
+      "group": "new_challenge",
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "Q01",
+      "source": "Roofers Dallas maybe five. Actually, make it three.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "Q02",
+      "source": "Find 2 roofers near Dallas, not Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ]
+    },
+    {
+      "id": "Q03",
+      "source": "Find 3 roofers in Dallas and 2 plumbers in Austin. Do not email anyone.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_email"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_email"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_email"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "Q04",
+      "source": "Find 3 roofers in Dallas and 2 electricians in Austin. Do not contact anyone.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          null,
+          2,
+          "in",
+          "Austin",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_concept"
+      ],
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "Q05",
+      "source": "Find 3 roofers in Dallas. Do not contact anyone. Actually, contact them.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "exclusions": [
+        []
+      ]
+    },
+    {
+      "id": "Q06",
+      "source": "Find 3 roofers in Dallas. Do not contact anyone. Find 2 plumbers in Austin. Do not call them.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [
+            "no_call",
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "global_restrictions": [
+        "no_contact"
+      ],
+      "exclusions": [
+        [],
+        []
+      ]
+    },
+    {
+      "id": "U01",
+      "source": "Roofers Dallas maybe five. Actually, make it zero.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          true
+        ]
+      ],
+      "issues": [
+        "tentative_quantity",
+        "invalid_revision"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U02",
+      "source": "Find roofers in Dallas. Actually, make it three.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U03",
+      "source": "Find zero roofers in Dallas. Actually, make it two.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U04",
+      "source": "Find 2 roofers near Dallas, not Boston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U05",
+      "source": "Find 2 roofers in Dallas, not Dallas.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "conflicting_geography"
+      ],
+      "exclusions": [
+        [
+          "Dallas"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U06",
+      "source": "Find 2 roofers near Dallas, not Austin, not Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U07",
+      "source": "Find 2 roofers near Dallas, not Austin. Find 3 roofers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ],
+        [
+          "roofing",
+          3,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ],
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U08",
+      "source": "Find 2 roofers in Boston, not Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "in",
+          null,
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_location"
+      ],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "U09",
+      "source": "Find 2 roofers near Dallas, not Austin. Do not call anyone.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [
+            "no_call"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": [
+        "no_call"
+      ]
+    },
+    {
+      "id": "U10",
+      "source": "Roofers Dallas maybe five. Actually, make it three. Send email.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "in",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unrecognized_clause"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "V01",
+      "source": "Find 2 roofers near Dallas excluding Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "V02",
+      "source": "Find 2 roofers near Dallas, not Austin or Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "V03",
+      "source": "Roofers Dallas maybe five. Find 2 plumbers in Austin. Actually, make it three.",
+      "expected": [
+        [
+          "roofing",
+          5,
+          "in",
+          "Dallas",
+          [],
+          true
+        ],
+        [
+          "plumbing",
+          2,
+          "in",
+          "Austin",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "tentative_quantity",
+        "ambiguous_revision"
+      ],
+      "exclusions": [
+        [],
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "V04",
+      "source": "Find 2 roofers near Dallas, not Austin. Do not contact anyone. Find 3 roofers in Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [
+            "no_contact"
+          ],
+          false
+        ],
+        [
+          "roofing",
+          3,
+          "in",
+          "Austin",
+          [
+            "no_contact"
+          ],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ],
+        []
+      ],
+      "global_restrictions": [
+        "no_contact"
+      ]
+    },
+    {
+      "id": "V05",
+      "source": "Find 2 roofers near Dallas, not Boston. Actually make it three.",
+      "expected": [
+        [
+          "roofing",
+          3,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "V06",
+      "source": "Find 2 roofers near Dallas, not Austin, not Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P01",
+      "source": "Find 2 roofers near Dallas except Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P02",
+      "source": "Find 2 roofers near Dallas excluding Austin and Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P03",
+      "source": "Find 2 roofers near Dallas, not Austin or Boston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P04",
+      "source": "Find 2 roofers near Dallas excluding Boston or Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        [
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P05",
+      "source": "Find 2 roofers near Dallas except Dallas.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "conflicting_geography"
+      ],
+      "exclusions": [
+        [
+          "Dallas"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P06",
+      "source": "Find 2 roofers near Dallas, not Austin, Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P07",
+      "source": "Find 2 roofers near Dallas excluding Austin and Houston and Boston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P08",
+      "source": "Find 2 roofers near Dallas or Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          null,
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_location"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P09",
+      "source": "Find 2 roofers near Dallas excluding Austin or Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P10",
+      "source": "Find 2 roofers near Dallas excluding San Antonio.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "San Antonio"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P11",
+      "source": "Find 2 roofers near Dallas, not Austin or Houston and San Antonio.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston",
+          "San Antonio"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "P12",
+      "source": "Find 2 roofers near Dallas excluding Austin and send email.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J01",
+      "source": "Find 2 roofers near Dallas, not Austin and not Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J02",
+      "source": "Find 2 roofers near Dallas excluding Austin, except Houston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "Houston"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J03",
+      "source": "Find 2 roofers near Dallas excluding Austin or Boston.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        [
+          "Austin"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J04",
+      "source": "Find 2 roofers near Dallas excluding.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "unknown_exclusion"
+      ],
+      "exclusions": [
+        []
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J05",
+      "source": "Find 2 roofers near Dallas, not Austin and not Dallas.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [
+        "conflicting_geography"
+      ],
+      "exclusions": [
+        [
+          "Austin",
+          "Dallas"
+        ]
+      ],
+      "global_restrictions": []
+    },
+    {
+      "id": "J06",
+      "source": "Find 2 roofers near Dallas except San Antonio or Austin.",
+      "expected": [
+        [
+          "roofing",
+          2,
+          "near",
+          "Dallas",
+          [],
+          false
+        ]
+      ],
+      "issues": [],
+      "exclusions": [
+        [
+          "Austin",
+          "San Antonio"
+        ]
+      ],
+      "global_restrictions": []
+    }
+  ],
+  "subchecks": {
+    "BC-02.a": "Verify actual Lexicon object and all established primitive instances across digest, production, roundtrip, novel consumer; preserve global restrictions in representation and roundtrip.",
+    "SC-03.a": "new consumer on existing lexical contract",
+    "SC-04.a": "cooperative grammar and semantic composition, partial reconstruction and complete directive; no overseer on ordinary invocation",
+    "SC-05.a": "no new evolution activation; immutable seed only; authority remains unverified",
+    "EC-03.a": "evidence required for proposal",
+    "EC-06.a": "revision and rollback deferred",
+    "SC-06.a": "new consumer without registration",
+    "IC-03.a": "direct scoped access",
+    "IC-06.a": "inherited scope controls; legacy raw access remains open"
+  },
+  "prebuild": [
+    "No additional live interpreter or evolutionary writer; preserve historical versions for replay. Existing geographic polarity owner handles repeated and dangling negative markers.",
+    "Record identity guard must reject conflicting IDs before duplicate assertion normalization; equivalent name/category/city with identical evidence is not counted twice. Untrusted claims remain supplied facts.",
+    "Freeze 100 inherited expectations before implementing corrections; preserve prior J failures. No independent oracle, promotion or external effects."
+  ],
+  "reports": [
+    {
+      "id": "W01",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "complete",
+      "accepted": [
+        "r1",
+        "r2"
+      ]
+    },
+    {
+      "id": "W02",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "W03",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [],
+      "status": "partial",
+      "accepted": []
+    },
+    {
+      "id": "W04",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Austin",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "W05",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "plumbers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "W06",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": ""
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "W07",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "W08",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r1",
+          "name": "Conflicting Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        }
+      ],
+      "status": "partial",
+      "accepted": []
+    },
+    {
+      "id": "W09",
+      "source": "Find roofers in Dallas.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "blocked",
+      "accepted": []
+    },
+    {
+      "id": "W10",
+      "source": "Find 2 roofers near Dallas.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "blocked",
+      "accepted": []
+    },
+    {
+      "id": "W11",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        },
+        {
+          "id": "r3",
+          "name": "Third Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:3"
+        }
+      ],
+      "status": "complete",
+      "accepted": [
+        "r1",
+        "r2"
+      ]
+    },
+    {
+      "id": "W12",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r2"
+      ]
+    },
+    {
+      "id": "J07",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "J08",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Houston",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "J09",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample\nRoofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "partial",
+      "accepted": [
+        "r1"
+      ]
+    },
+    {
+      "id": "J10",
+      "source": "Find 2 roofers in Dallas. Do not contact anyone.",
+      "records": [
+        {
+          "id": "r1",
+          "name": "Example Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:1"
+        },
+        {
+          "id": "r2",
+          "name": "Sample Roofing",
+          "category": "roofers",
+          "city": "Dallas",
+          "evidence": "fixture:2"
+        }
+      ],
+      "status": "complete",
+      "accepted": [
+        "r1",
+        "r2"
+      ]
+    }
+  ]
+}

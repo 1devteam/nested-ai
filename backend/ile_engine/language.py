@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from dataclasses import dataclass
-from functools import lru_cache
 from hashlib import sha256
 import json
 import logging
@@ -20,11 +19,11 @@ from backend.ile_engine.ile.linguistic.english_support import EnglishSupport
 from backend.ile_engine.ile.linguistic.findings import Findings
 from backend.ile_engine.ile.linguistic.findings_v2 import render_findings_v2
 from backend.ile_engine.ile.linguistic.linguistic_resources import ResourceSnapshot
-from backend.ile_engine.ile.linguistic.structural_reconciliation import ReconciledCooperation
+from backend.ile_engine.ile.linguistic.owner_observation import ObservedCooperation
+from backend.ile_engine.resources import seed_snapshot, snapshot_for
 from backend.ile_engine.sql_store import SQLAlchemyObservationStore
 
 logger = logging.getLogger(__name__)
-_RESOURCE_DIGEST = "c71c319732f320c6e649637bf63d95e01948fe26d0f9853b2a1341ef1034b7ec"
 
 
 @dataclass(frozen=True)
@@ -55,6 +54,8 @@ class WorkLanguage:
     generation: str
     operations: tuple[tuple[str, str, str, int], ...]
     findings: Findings | None = None
+    gap_hashes: tuple[str, ...] = ()
+    generation_binding: str | None = None
 
     def prompt_context(self) -> str:
         """Supplement the unchanged host input only when ILE resolved its scope."""
@@ -78,6 +79,8 @@ class WorkLanguage:
         origin = f"nested:{consumer}"
         subject = sha256(self.source.encode("utf-8")).hexdigest()
         context = (self.generation, operation_id, *related_operations)
+        if self.generation_binding is not None:
+            context += (self.generation_binding,)
         mechanisms = []
         for i, (name, direction, status, count) in enumerate(self.operations):
             mechanisms.append(
@@ -91,6 +94,20 @@ class WorkLanguage:
                     object=status,
                     context=context,
                     outcome=json.dumps({"count": count}),
+                )
+            )
+        for i, gap in enumerate(self.gap_hashes):
+            mechanisms.append(
+                Observation(
+                    identity=f"{event}:gap:{i}",
+                    event=event,
+                    evidence_group=event,
+                    origin=origin,
+                    subject=subject,
+                    relationship="lexical_gap",
+                    object=gap,
+                    context=context,
+                    outcome="unrecognized",
                 )
             )
         collective = Observation(
@@ -108,20 +125,16 @@ class WorkLanguage:
         return (*mechanisms, collective)
 
 
-@lru_cache(maxsize=1)
-def _snapshot() -> ResourceSnapshot:
-    """Cache only the immutable pinned language resource, never user state."""
-    snapshot = ResourceSnapshot.load()
-    if snapshot.digest != _RESOURCE_DIGEST:
-        raise ValueError("ILE resource differs from the integrated generation")
-    return snapshot
-
-
 def interpret_for_work(
-    source: str, consumer: str, *, records: list[dict[str, Any]] | None = None
+    source: str,
+    consumer: str,
+    *,
+    records: list[dict[str, Any]] | None = None,
+    snapshot: ResourceSnapshot | None = None,
+    generation_binding: str | None = None,
 ) -> WorkLanguage:
     """Use the same mechanism instances for interpretation and work expression."""
-    snapshot = _snapshot()
+    snapshot = snapshot if snapshot is not None else seed_snapshot()
     support = None
     try:
         if len(source) <= 500:
@@ -130,8 +143,9 @@ def interpret_for_work(
             except OSError:
                 # Advisory spelling is optional outside the packaged runtime.
                 logger.warning("ILE native English advisory support unavailable")
-        engine = ReconciledCooperation(snapshot, support)
-        meaning = engine.interpret(source)
+        engine = ObservedCooperation(snapshot, support)
+        evidence = engine.context_evidence(source)
+        meaning = evidence["meaning"]
         directive = engine.produce(meaning, consumer)
         findings = render_findings_v2(engine, meaning, records) if records is not None else None
         counts = Counter(
@@ -142,7 +156,21 @@ def interpret_for_work(
         )
         operations = tuple((*key, count) for key, count in sorted(counts.items()))
         return WorkLanguage(
-            source, directive, meaning.issues, snapshot.digest, operations, findings
+            source,
+            directive,
+            meaning.issues,
+            snapshot.digest,
+            operations,
+            findings,
+            tuple(
+                sorted(
+                    {
+                        sha256(row.expression.encode()).hexdigest()
+                        for row in evidence["observations"]
+                    }
+                )
+            ),
+            generation_binding,
         )
     finally:
         if support is not None:
@@ -167,7 +195,15 @@ async def prepare_work_language(
     if not isinstance(source, str):
         return None
     try:
-        language = await asyncio.to_thread(interpret_for_work, source, consumer, records=records)
+        snapshot, binding = await asyncio.to_thread(snapshot_for, tenant_id)
+        language = await asyncio.to_thread(
+            interpret_for_work,
+            source,
+            consumer,
+            records=records,
+            snapshot=snapshot,
+            generation_binding=binding,
+        )
     except (OSError, ValueError, RuntimeError):
         logger.warning("ILE language preparation unavailable")
         return None

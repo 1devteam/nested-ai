@@ -834,3 +834,204 @@ async def test_revenue_qualification_route_propagates_principal_and_tenant(
         ).observations
     finally:
         sync_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_native_acquisition_activation_changes_actual_nested_consumers(
+    language_store, monkeypatch, tmp_path
+):
+    """P05-G: observed gap -> native proposal -> replay -> activate -> new host work.
+
+    Model/provider boundaries are simulated. Real tenant persistence, acquisition,
+    qualification, signed generation activation and worker consumption run unchanged.
+    """
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from backend.config.settings import settings
+    from backend.ile_engine.acquisition import propose_from_work
+    from backend.ile_engine.ile.linguistic.evolution import (
+        EvolutionaryOverseer,
+        Proposal,
+        Rejected,
+        bootstrap,
+        qualification_message,
+    )
+    from backend.ile_engine.ile.linguistic.linguistic_resources import DEFAULT
+    from backend.ile_engine.ile.linguistic.qualification import make_evidence
+    from backend.ile_engine.resources import installation_for
+
+    monkeypatch.setattr(settings, "ILE_RESOURCE_ROOT", str(tmp_path))
+    authority = Ed25519PrivateKey.generate()
+    reviewer = Ed25519PrivateKey.generate()
+    for tenant in ("tenant-a", "tenant-b"):
+        target = installation_for(tenant)
+        target.database.parent.mkdir()
+        bootstrap(
+            target.database,
+            target.store_id,
+            DEFAULT.read_bytes(),
+            authority.public_key(),
+            reviewer.public_key(),
+            anchor=target.anchor,
+        )
+    installation = installation_for("tenant-a")
+    initial = installation.current()
+    source = "Find 2 roofing contractors in Dallas. Do not contact anyone."
+    cold = await prepare_work_language(
+        source, consumer="mission", tenant_id="tenant-a", operation_id="miss-cold"
+    )
+    assert cold.directive is None and cold.gap_hashes
+    assert cold.generation == initial.digest
+    # The source and exact lexical gap must be present in the tenant's actual durable ledger.
+    for tenant, operation, prompt in (
+        ("tenant-b", "miss-cold", source),
+        ("tenant-a", "invented", source),
+        ("tenant-a", "miss-cold", source.replace("Dallas", "Austin")),
+    ):
+        with pytest.raises(Rejected):
+            await propose_from_work(tenant, operation, prompt, "0.2.0", collective=True)
+    wrong = await propose_from_work(
+        "tenant-a",
+        "miss-cold",
+        source,
+        "0.2.0",
+        clarifications=["By roofing contractors I mean plumbers."],
+    )
+    assert json.loads(make_evidence(initial.raw, wrong.raw))["qualified"] is False
+    # Real collective acquisition derives the proposal without hardcoding the alias in host code.
+    proposal = await propose_from_work("tenant-a", "miss-cold", source, "0.2.0", collective=True)
+    evidence = make_evidence(initial.raw, proposal.raw)
+    result = json.loads(evidence)
+    assert result["qualified"]
+    assert len(result["comparisons"]) == 100
+    assert len(result["candidate_structural_controls"]) == 18
+    assert len(result["fixed_relation_resource_controls"]) == 24
+    overseer = EvolutionaryOverseer(installation.database, authority, anchor=installation.anchor)
+    with pytest.raises(Rejected):
+        overseer.activate(
+            proposal, evidence, authority.sign(qualification_message(proposal, evidence))
+        )
+    activated = overseer.activate(
+        proposal, evidence, reviewer.sign(qualification_message(proposal, evidence))
+    )
+    assert activated.epoch == 1
+    assert cold.directive is None and cold.generation == initial.digest
+    assert installation_for("tenant-a").current().digest == activated.digest
+    with pytest.raises(Rejected):
+        overseer.activate(
+            proposal, evidence, reviewer.sign(qualification_message(proposal, evidence))
+        )
+    with pytest.raises(Rejected):
+        await propose_from_work("tenant-a", "miss-cold", source, "0.3.0", collective=True)
+    # Held-out work inputs never appeared in the teaching operation. Use actual
+    # direct ResearcherAgent and the MissionExecutor's Guardian/Commander path.
+    llm = MagicMock()
+    agent = object.__new__(ResearcherAgent)
+    agent.agent_id, agent.tenant_id, agent.metrics, agent.llm = "a", "tenant-a", MagicMock(), llm
+    agent.web_search = MagicMock()
+    agent._execute_tool_with_compliance = AsyncMock(return_value={"success": True, "results": []})
+    llm.ainvoke = AsyncMock(return_value=SimpleNamespace(content="fixture synthesis"))
+    cases = [
+        (quantity, city)
+        for quantity in (1, 3, 4, 5, 6, 7)
+        for city in ("Dallas", "Austin", "Houston", "San Antonio", "Fort Worth")
+    ]
+    for index, (quantity, city) in enumerate(cases):
+        heldout = f"Find {quantity} roofing contractors in {city}. Do not contact anyone."
+        expected = f"Research {quantity} roofing companies in {city}. Do not contact anyone."
+        if index < 15:
+            output = await agent.execute({"query": heldout})
+            assert output["success"]
+            assert (
+                agent._execute_tool_with_compliance.await_args.kwargs["parameters"]["query"]
+                == heldout
+            )
+            prompt = llm.ainvoke.await_args.args[0][-1].content
+            assert heldout in prompt and expected in prompt
+        else:
+            service = MagicMock()
+            service.get_llm.return_value = llm
+            llm.ainvoke = AsyncMock(
+                side_effect=[
+                    SimpleNamespace(
+                        content=json.dumps({"is_safe": True, "risk_score": 0.1, "reason": "safe"})
+                    ),
+                    SimpleNamespace(
+                        content=json.dumps(
+                            {
+                                "complexity": "simple",
+                                "steps": ["research"],
+                                "estimated_total_cost": 1,
+                                "requires_tools": [],
+                            }
+                        )
+                    ),
+                ]
+            )
+            monkeypatch.setattr(mission_module, "tracer", MagicMock())
+            monkeypatch.setattr(
+                mission_module.governance_hooks, "on_mission_completed", AsyncMock()
+            )
+            executor = mission_module.MissionExecutor(MagicMock(), AsyncMock(), service)
+            executor._execute_with_specialized_agents = AsyncMock(
+                return_value={"status": "SUCCESS", "output": "fixture", "cost": 1}
+            )
+            executor._archive_mission, executor._distribute_rewards = AsyncMock(), AsyncMock()
+            output = await executor.execute_mission(
+                f"heldout-{index}", heldout, "tenant-a", "user-a"
+            )
+            assert output["status"] == "SUCCESS"
+            assert len(llm.ainvoke.await_args_list) == 2
+            for call in llm.ainvoke.await_args_list:
+                assert heldout in call.args[0][-1].content and expected in call.args[0][-1].content
+    other = await prepare_work_language(
+        source, consumer="mission", tenant_id="tenant-b", operation_id="other"
+    )
+    assert other.directive is None and other.generation == initial.digest
+    # A restart/new installation object consumes the retained active resource.
+    assert installation_for("tenant-a").current().digest == activated.digest
+    rollback = Proposal(
+        activated.store_id,
+        activated.installation_id,
+        activated.epoch,
+        activated.digest,
+        initial.raw,
+        "Restore original",
+        0,
+    )
+    rollback_evidence = make_evidence(activated.raw, initial.raw, rollback=True)
+    restored = overseer.activate(
+        rollback,
+        rollback_evidence,
+        reviewer.sign(qualification_message(rollback, rollback_evidence)),
+    )
+    assert restored.epoch == 2 and restored.digest == initial.digest
+    after = await prepare_work_language(
+        source, consumer="mission", tenant_id="tenant-a", operation_id="after"
+    )
+    assert after.directive is None and after.generation == initial.digest
+    # Same resource bytes after rollback are NOT the same observed generation.
+    with pytest.raises(Rejected):
+        await propose_from_work("tenant-a", "miss-cold", source, "0.3.0", collective=True)
+    store = SQLAlchemyObservationStore(language_store, "tenant-a")
+    current_rows = (await store.snapshot()).active()
+    gap = next(
+        row
+        for row in current_rows
+        if row.context[1] == "after" and row.relationship == "lexical_gap"
+    )
+    await store.withdraw(gap.identity)
+    with pytest.raises(Rejected):
+        await propose_from_work("tenant-a", "after", source, "0.3.0", collective=True)
+    retained = await prepare_work_language(
+        SOURCE, consumer="mission", tenant_id="tenant-a", operation_id="retained"
+    )
+    assert retained.directive == DIRECTIVE
+    assert installation.current(1).digest == activated.digest
+    ledger = await SQLAlchemyObservationStore(language_store, "tenant-a").snapshot()
+    assert all(row.polarity == "neutral" for row in ledger.observations)
+    assert any(row.context[0] == activated.digest for row in ledger.observations)
+    assert not (
+        await AsyncILELearningRuntime(
+            SQLAlchemyObservationStore(language_store, "tenant-a")
+        ).current()
+    ).induction.hypotheses

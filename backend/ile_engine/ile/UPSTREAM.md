@@ -34,4 +34,26 @@ the same ILE source commit, under `tgse/`:
 
 The native symbolic induction implementation remains unchanged. The reciprocal
 language package is additive; it does not replace induction, governance, or execution.
-The seed is pinned; no resource activation/evolution service is introduced here.
+The seed remains pinned by default. P05-G connects the original resource evolution owner, described below.
+
+## P05-G acquisition and evolution source realization
+
+Same source pin `eb4334df37ed232b2d8d02dde2d6f2163d51be43`. Promoted
+`owner_observation.py`, `collective_acquisition.py`, `semantic_relations.py`,
+`evolution.py`, `installation.py` and `qualification.py` from upstream `tgse/`.
+The actual activation and signature/verification/CAS rules are preserved.
+Qualification's four frozen plans and semantic reference are copied byte-for-byte.
+`qualification.py` adapts the executable manifest and lookup root to the native
+Nested namespace. The two structural experiment modules retain the probe
+functions invoked by qualification, not the unrelated simulation CLI/reporting
+entry points. Their relation controls extract only `Relations` from the pinned
+legacy and v2 composition owners and the `scoped_resolve` compatibility wrapper,
+so their experimental independent knowledge stores are not installed. The
+resource-import isolation probe and lexical ablation target the actual installed
+namespace. `owner_observation.py` imports the already-vendored native ledger;
+collective advisory morphology tolerates an absent advisory handle. Black/flake8
+formatting and these import/path adaptations are the only source transformations.
+
+The host adapter does not replace or duplicate this authority. The native
+resource store is explicitly provisioned and scoped to one tenant; it is not a
+second host observation, execution, economy or governance store.
