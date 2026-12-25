@@ -58,7 +58,9 @@ def additional_probe(case: dict[str, Any]) -> Any:
     if kind in ("relation", "legacy"):
         facts = {tuple(k): v for k, v in case["facts"]}
         edges = {tuple(k): tuple(v) for k, v in case["edges"]}
-        resolver = Relations(edges) if kind == "relation" else LegacyRelations(edges)
+        resolver: Relations | LegacyRelations = (
+            Relations(edges) if kind == "relation" else LegacyRelations(edges)
+        )
         return normalized(resolver.resolve(tuple(case["key"]), facts, tenant=case["tenant"]))
     if kind == "resource_import":
         return isolated_resource_load()

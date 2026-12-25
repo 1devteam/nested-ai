@@ -88,8 +88,9 @@ class MCPClient(LoggerMixin):
     Client for interacting with MCP servers
     """
 
-    def __init__(self):
-        """Initialize MCP client"""
+    def __init__(self, startup_timeout: float = 10.0):
+        """Initialize MCP client with a bounded discovery interval."""
+        self._startup_timeout = startup_timeout
         self._servers: Dict[str, MCPServer] = {}
         self._tools: Dict[str, MCPTool] = {}
         self._prompts: Dict[str, MCPPrompt] = {}
@@ -137,7 +138,9 @@ class MCPClient(LoggerMixin):
             self.log_info(f"MCP server started: {server_name}", pid=process.pid)
 
             # Discover capabilities
-            await self._discover_capabilities(server_name)
+            await asyncio.wait_for(
+                self._discover_capabilities(server_name), timeout=self._startup_timeout
+            )
 
             return True
 
@@ -147,7 +150,11 @@ class MCPClient(LoggerMixin):
                 exc_info=True,
                 error=str(e),
             )
+            await self.stop_server(server_name)
             return False
+        except asyncio.CancelledError:
+            await self.stop_server(server_name)
+            raise
 
     async def stop_server(self, server_name: str) -> None:
         """
@@ -156,12 +163,27 @@ class MCPClient(LoggerMixin):
         Args:
             server_name: Name of the server
         """
-        process = self._processes.get(server_name)
-        if process:
-            process.terminate()
-            await process.wait()
-            del self._processes[server_name]
-
+        process = self._processes.pop(server_name, None)
+        if process is not None:
+            if process.returncode is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+            try:
+                await asyncio.wait_for(process.communicate(), timeout=self._startup_timeout)
+            except asyncio.TimeoutError:
+                if process.returncode is None:
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                await asyncio.wait_for(process.communicate(), timeout=self._startup_timeout)
+            prefix = f"{server_name}:"
+            for items in (self._tools, self._prompts, self._resources):
+                for key in list(items):
+                    if key.startswith(prefix):
+                        del items[key]
             self.log_info(f"MCP server stopped: {server_name}")
 
     async def _discover_capabilities(self, server_name: str) -> None:
@@ -187,15 +209,15 @@ class MCPClient(LoggerMixin):
             capabilities = response.get("capabilities", {})
 
             # Discover tools
-            if capabilities.get("tools"):
+            if "tools" in capabilities:
                 await self._discover_tools(server_name)
 
             # Discover prompts
-            if capabilities.get("prompts"):
+            if "prompts" in capabilities:
                 await self._discover_prompts(server_name)
 
             # Discover resources
-            if capabilities.get("resources"):
+            if "resources" in capabilities:
                 await self._discover_resources(server_name)
 
             self.log_info(
@@ -211,6 +233,7 @@ class MCPClient(LoggerMixin):
                 exc_info=True,
                 error=str(e),
             )
+            raise
 
     async def _discover_tools(self, server_name: str) -> None:
         """

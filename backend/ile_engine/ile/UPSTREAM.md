@@ -57,3 +57,10 @@ formatting and these import/path adaptations are the only source transformations
 The host adapter does not replace or duplicate this authority. The native
 resource store is explicitly provisioned and scoped to one tenant; it is not a
 second host observation, execution, economy or governance store.
+
+P05-H additionally reconciles Python annotations on the native observation
+serialization, rule-lineage accumulator, advisory suggestions, V3 qualified
+objective and relation/structural probe locals. These typing-only adaptations
+preserve the original computation and replay corpus. The integrated package
+reports no mypy diagnostics under the existing repo-wide analysis; legacy host
+modules still report errors and CI remains truthful.

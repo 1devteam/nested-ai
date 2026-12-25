@@ -163,3 +163,43 @@ stale proposal, rollback, tenant isolation and retained unrelated understanding
 are checked. Neutral operation observations do not become hypotheses. No
 independent provider outcome receipt or live effect, generalized language
 learning, or deployment proof is implied.
+
+## P05-H — connected verification, not a replacement of the host
+
+The first integrated candidate revealed legacy verification failures that were
+previously obscured by the NATS retry timeout and the type-comment parser
+obstruction. Corrected the native owners rather than adding another scheduler,
+execution service, feedback gate or policy language:
+
+- bounded NATS initial connection and affected cleanup, preserving existing
+  in-process delivery and configured reconnect policy;
+- MCP built-ins select the running interpreter; capability keys with empty
+  objects are discovered correctly, startup is bounded, failed/exited servers
+  are cleaned up and never reported as started. A real calculator stdio
+  discovery/call and exited/silent process controls exercise this path;
+- API tests use a fresh host database and the existing in-process tool bridge;
+  the data-lifecycle test no longer installs a global DB override at collection;
+  missing credentials are verified as 401 with Bearer challenge;
+- mission span resolution is deferred until execution. Disabling or lacking
+  telemetry does not block mission, Guardian, Commander, worker, archive or
+  reward paths. The existing Guardian denies malformed/unavailable assessments
+  rather than auto-approving them; a negative control proves no work dispatch;
+- specialized integration tests use explicit local model messages and synthetic
+  search responses while executing the actual agents and mission/graph paths.
+  Removed broad exception-to-skip wrappers and require success, including
+  independent transaction readback for the research workflow;
+- type analysis is no longer blocked by the reserved type-comment spelling in
+  Prometheus metrics. Native ILE annotations and probe variables reconcile
+  without changing the induction algorithm or frozen qualification outcomes.
+
+Local combined `-m 'unit or integration'` suite: **630 passed, zero skipped**
+(314 other tests deselected; 575 unit + 55 integration). The 30 held-out
+resource-consumption cases run inside the lifecycle test, which also verifies
+a separate process reads the newly active resource. No live provider or paid
+operations, PostgreSQL migration qualification, or production deployment was
+performed. Repo-wide mypy now actually reaches downstream code: 673 errors in
+60 files at the measured source, none attributed to the `backend/ile_engine/`
+package. Existing broad Bandit findings remain a separate release blocker;
+no suppressions or CI exit masking. Keep PR #30 draft until these and the
+remaining evidence/deployment contracts are addressed. Independent verified
+work-result receipt ingestion is still not represented as solved.

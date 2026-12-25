@@ -916,6 +916,25 @@ async def test_native_acquisition_activation_changes_actual_nested_consumers(
     assert activated.epoch == 1
     assert cold.directive is None and cold.generation == initial.digest
     assert installation_for("tenant-a").current().digest == activated.digest
+    # Fresh process reads the signed generation through the installed host path.
+    import os
+    import sys
+    import subprocess
+
+    fresh = subprocess.check_output(
+        [
+            sys.executable,
+            "-m",
+            "backend.ile_engine.resource_operator",
+            "--tenant",
+            "tenant-a",
+            "status",
+        ],
+        env={**os.environ, "ILE_RESOURCE_ROOT": str(tmp_path)},
+        text=True,
+        timeout=15,
+    )
+    assert json.loads(fresh.splitlines()[-1])["digest"] == activated.digest
     with pytest.raises(Rejected):
         overseer.activate(
             proposal, evidence, reviewer.sign(qualification_message(proposal, evidence))
@@ -967,7 +986,8 @@ async def test_native_acquisition_activation_changes_actual_nested_consumers(
                     ),
                 ]
             )
-            monkeypatch.setattr(mission_module, "tracer", MagicMock())
+            monkeypatch.setattr(mission_module, "tracer", None)
+            monkeypatch.setattr(mission_module.telemetry, "enabled", False)
             monkeypatch.setattr(
                 mission_module.governance_hooks, "on_mission_completed", AsyncMock()
             )
@@ -1035,3 +1055,20 @@ async def test_native_acquisition_activation_changes_actual_nested_consumers(
             SQLAlchemyObservationStore(language_store, "tenant-a")
         ).current()
     ).induction.hypotheses
+
+
+@pytest.mark.asyncio
+async def test_unparseable_guardian_verdict_cannot_admit_work(language_store, monkeypatch):
+    """An observation or malformed model response never authorizes mission execution."""
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(return_value=SimpleNamespace(content="invalid verdict"))
+    service = MagicMock()
+    service.get_llm.return_value = llm
+    monkeypatch.setattr(mission_module, "tracer", None)
+    monkeypatch.setattr(mission_module.telemetry, "enabled", False)
+    executor = mission_module.MissionExecutor(MagicMock(), AsyncMock(), service)
+    executor._execute_with_specialized_agents = AsyncMock()
+    result = await executor.execute_mission("invalid-verdict", SOURCE, "tenant-a", "user-a")
+    assert result["status"] == "REJECTED"
+    executor._execute_with_specialized_agents.assert_not_awaited()
+    assert llm.ainvoke.await_count == 1

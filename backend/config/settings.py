@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     NATS_CLUSTER_ID: str = "omnipath-cluster"
     NATS_CLIENT_ID: str = "omnipath-backend"
     NATS_MAX_RECONNECT_ATTEMPTS: int = 10
+    NATS_CONNECT_BUDGET_SECONDS: float = Field(default=3.0, gt=0, le=60)
 
     # Jaeger (for trace visualization)
     JAEGER_AGENT_HOST: str = "localhost"

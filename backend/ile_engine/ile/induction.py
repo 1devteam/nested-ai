@@ -474,11 +474,11 @@ def induce_relations(
                         if candidate in blocked:
                             continue
                         if candidate in rule_updates:
-                            lineage, depth = rule_updates[candidate]
+                            rule_lineage, depth = rule_updates[candidate]
                         elif candidate in relations:
-                            lineage, depth = set(relations[candidate]), depths[candidate]
+                            rule_lineage, depth = set(relations[candidate]), depths[candidate]
                         else:
-                            lineage, depth = set(), depths[source]
+                            rule_lineage, depth = set(), depths[source]
                             new_rule_relations += 1
                         if (
                             candidate not in relations
@@ -488,9 +488,9 @@ def induce_relations(
                             cap_reached = True
                             break
                         budget.charge(len(source_ids) + len(rule.dependencies) + 1)
-                        lineage.update(source_ids)
-                        lineage.update(rule.dependencies)
-                        rule_updates[candidate] = (lineage, depth)
+                        rule_lineage.update(source_ids)
+                        rule_lineage.update(rule.dependencies)
+                        rule_updates[candidate] = (rule_lineage, depth)
                     if cap_reached:
                         break
 

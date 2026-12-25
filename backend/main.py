@@ -155,11 +155,18 @@ async def lifespan(app: FastAPI):
 
     # Initialize Event Bus
     logger.info("Initializing NATS Event Bus...")
-    event_bus = NATSEventBus(settings.NATS_URL)
+    event_bus = NATSEventBus(
+        settings.NATS_URL,
+        connect_budget=settings.NATS_CONNECT_BUDGET_SECONDS,
+        max_reconnect_attempts=settings.NATS_MAX_RECONNECT_ATTEMPTS,
+    )
     if settings.NATS_ENABLED:
         try:
             await event_bus.connect()
-            logger.info("✅ NATS Event Bus connected")
+            if event_bus.nc is not None:
+                logger.info("✅ NATS Event Bus connected")
+            else:
+                logger.info("NATS unavailable, local delivery active")
         except Exception as e:
             logger.warning(f"NATS connection failed, using stub mode: {e}")
     else:

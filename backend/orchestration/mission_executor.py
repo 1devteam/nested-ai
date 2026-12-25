@@ -8,13 +8,14 @@ import json
 import uuid
 import logging
 from datetime import datetime
+from contextlib import nullcontext
 from typing import Dict, Optional, Any
 from enum import Enum
 
 from backend.integrations.llm.llm_service import LLMService
 from backend.economy.resource_marketplace import ResourceType, ResourceMarketplace
 from backend.core.event_bus.nats_bus import NATSEventBus
-from backend.integrations.observability.telemetry import get_tracer, get_meter
+from backend.integrations.observability.telemetry import telemetry
 from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.factory.agent_factory import AgentFactory
 from backend.agents.integration.governance_hooks import governance_hooks
@@ -27,8 +28,14 @@ if TYPE_CHECKING:
     from backend.core.event_sourcing.event_store_impl import EventStore
 
 logger = logging.getLogger(__name__)
-tracer = get_tracer(__name__)
-meter = get_meter(__name__)
+tracer: Any = None  # Optional instrumentation override; resolve at execution.
+
+
+def _mission_span(name: str):
+    active = tracer if tracer is not None else (telemetry.tracer if telemetry.enabled else None)
+    return active.start_as_current_span(name) if active is not None else nullcontext(None)
+
+
 # Get metrics instance inside methods to avoid early initialization issues
 
 
@@ -111,9 +118,10 @@ class MissionExecutor:
         """
         start_time = datetime.utcnow()
 
-        with tracer.start_as_current_span("execute_mission") as span:
-            span.set_attribute("mission_id", mission_id)
-            span.set_attribute("tenant_id", tenant_id)
+        with _mission_span("execute_mission") as span:
+            if span is not None:
+                span.set_attribute("mission_id", mission_id)
+                span.set_attribute("tenant_id", tenant_id)
 
             try:
                 # Initial status update
@@ -273,7 +281,8 @@ class MissionExecutor:
                 }
 
             except Exception as e:
-                span.record_exception(e)
+                if span is not None:
+                    span.record_exception(e)
                 # Determine complexity for metric
                 comp = "unknown"
                 if "plan" in locals() and isinstance(plan, dict):
@@ -312,7 +321,7 @@ class MissionExecutor:
         self, mission_id: str, goal: str, tenant_id: str, *, language_context: str = ""
     ) -> Dict[str, Any]:
         """Guardian validates mission safety"""
-        with tracer.start_as_current_span("guardian_validate"):
+        with _mission_span("guardian_validate"):
             get_metrics().record_agent_invocation("guardian", "gpt-4-turbo")
 
             # Get Guardian's LLM
@@ -351,14 +360,23 @@ class MissionExecutor:
             # Parse LLM response (simplified - production would use structured output)
             try:
                 result = json.loads(response.content)
-            except Exception:
-                # Fallback if LLM doesn't return valid JSON
+                risk = result.get("risk_score") if isinstance(result, dict) else None
+                if (
+                    not isinstance(result, dict)
+                    or type(result.get("is_safe")) is not bool
+                    or type(risk) not in (int, float)
+                    or not 0 <= risk <= 1
+                    or not isinstance(result.get("reason"), str)
+                ):
+                    raise ValueError("invalid Guardian verdict")
+            except (TypeError, ValueError, AttributeError):
+                # A malformed assessment is not an affirmative result from the existing Guardian.
                 result = {
-                    "is_safe": True,
-                    "risk_score": 0.1,
-                    "reason": "Auto-approved (parsing failed)",
-                    "estimated_cost": 1.0,
-                    "estimated_duration_seconds": 30,
+                    "is_safe": False,
+                    "risk_score": 1.0,
+                    "reason": "Guardian verdict unavailable or invalid",
+                    "estimated_cost": 0.0,
+                    "estimated_duration_seconds": 0,
                 }
 
             # Publish validation event
@@ -383,7 +401,7 @@ class MissionExecutor:
         language_context: str = "",
     ) -> Dict[str, Any]:
         """Commander creates execution plan"""
-        with tracer.start_as_current_span("commander_plan"):
+        with _mission_span("commander_plan"):
             get_metrics().record_agent_invocation("commander", "gpt-4-turbo")
 
             llm = self.llm_service.get_llm("commander", tenant_id)
@@ -469,7 +487,7 @@ class MissionExecutor:
         Returns:
             Mission execution result with outputs and costs
         """
-        with tracer.start_as_current_span("execute_specialized_agents"):
+        with _mission_span("execute_specialized_agents"):
             try:
                 # Create appropriate specialized agent for this mission
                 agent = self.agent_factory.create_agent_for_mission(
@@ -601,7 +619,7 @@ class MissionExecutor:
         self, mission_id: str, plan: Dict[str, Any], tenant_id: str
     ) -> Dict[str, Any]:
         """Execute mission with standard agents"""
-        with tracer.start_as_current_span("execute_agents"):
+        with _mission_span("execute_agents"):
             total_cost = 0.0
             outputs = []
 
@@ -653,7 +671,7 @@ class MissionExecutor:
         self, mission_id: str, plan: Dict[str, Any], tenant_id: str
     ) -> Dict[str, Any]:
         """Execute mission with dynamic swarm"""
-        with tracer.start_as_current_span("execute_swarm"):
+        with _mission_span("execute_swarm"):
             # Spawn multiple agents in parallel
             tasks = []
             for step in plan["steps"]:
@@ -717,7 +735,7 @@ class MissionExecutor:
         tenant_id: str,
     ):
         """Archivist records mission for future learning"""
-        with tracer.start_as_current_span("archivist_archive"):
+        with _mission_span("archivist_archive"):
             get_metrics().record_agent_invocation("archivist", "gpt-4-turbo")
 
             # Publish mission completion event
@@ -744,7 +762,7 @@ class MissionExecutor:
         tenant_id: str,
     ):
         """Distribute rewards to successful agents"""
-        with tracer.start_as_current_span("distribute_rewards"):
+        with _mission_span("distribute_rewards"):
             # Calculate reward based on mission complexity
             complexity_multiplier = {
                 "simple": 1.0,

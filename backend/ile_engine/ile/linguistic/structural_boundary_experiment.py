@@ -111,11 +111,11 @@ def probe(case: str, engine: SupportedCooperation, support: EnglishSupport) -> A
         return "unknown_concept" in meaning.issues and isolated.produce(meaning) is None
     if case == "S16":
         meaning = engine.interpret(SOURCE)
-        before = len(engine.support_trace)
+        trace_count = len(engine.support_trace)
         report = render_findings_v2(engine, meaning, RECORDS)
         return (
             report.status == "complete"
-            and len(engine.support_trace) == before
+            and len(engine.support_trace) == trace_count
             and any(
                 r["consumer"] == "findings" and r["instance"] == id(engine.lexicon)
                 for r in engine.trace
@@ -124,10 +124,10 @@ def probe(case: str, engine: SupportedCooperation, support: EnglishSupport) -> A
     if case == "S17":
         from .resource_consumers import ResourceCooperation
 
-        isolated = ResourceCooperation(revised_snapshot())
+        resource_only = ResourceCooperation(revised_snapshot())
         source = "Find 1 roof installers in Dallas."
         return (
-            bool(isolated.produce(isolated.interpret(source)))
+            bool(resource_only.produce(resource_only.interpret(source)))
             and engine.produce(engine.interpret(source)) is None
         )
     if case == "S18":

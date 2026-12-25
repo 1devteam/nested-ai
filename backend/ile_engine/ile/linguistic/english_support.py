@@ -131,7 +131,7 @@ class EnglishSupport:
             if not word.isalpha() or len(word) > 128:
                 continue
             known = self.spell(word)
-            suggestions = ()
+            suggestions: tuple[str, ...] = ()
             if not known and budget:
                 suggestions = self.suggestions(word)
                 budget -= 1

@@ -39,17 +39,18 @@ def override_get_db():
         db.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
-
 client = TestClient(app)
 
 
 @pytest.fixture(scope="function")
-def test_db():
+def test_db(monkeypatch):
     """Create a fresh database for each test"""
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
     Base.metadata.create_all(bind=engine)
-    yield
-    Base.metadata.drop_all(bind=engine)
+    try:
+        yield
+    finally:
+        Base.metadata.drop_all(bind=engine)
 
 
 # ============================================================================

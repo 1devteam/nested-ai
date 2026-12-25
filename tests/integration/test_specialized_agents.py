@@ -8,6 +8,8 @@ with reasoning workflows, tool-calling, and MissionExecutor.
 
 import pytest
 import uuid
+import json
+from langchain_core.messages import AIMessage
 from unittest.mock import AsyncMock, MagicMock
 
 from backend.agents.factory.agent_factory import AgentFactory
@@ -23,17 +25,58 @@ from backend.core.event_bus.nats_bus import NATSEventBus
 
 
 @pytest.fixture
-def llm_service():
-    """Create MOCKED LLM service for testing"""
-    # Create a mock LLM that can be used by agents
+def llm_service(monkeypatch, isolated_host_database):
+    """Deterministic model and web-provider boundary; real agents/graph/mission execute."""
+    from backend.agents.tools.tool_registry import WebSearchTool
+
+    async def respond(messages):
+        prompt = messages[-1].content
+        if '"is_safe"' in prompt:
+            content = json.dumps(
+                {
+                    "is_safe": True,
+                    "risk_score": 0.1,
+                    "reason": "fixture safe",
+                    "estimated_cost": 1,
+                    "estimated_duration_seconds": 1,
+                }
+            )
+        elif '"complexity"' in prompt:
+            content = json.dumps(
+                {
+                    "complexity": "simple",
+                    "steps": ["Return fixture result"],
+                    "estimated_total_cost": 1,
+                    "requires_tools": [],
+                }
+            )
+        elif "Create a detailed plan" in prompt:
+            content = "1. Analyze the supplied fixture"
+        elif "Generate Python code" in prompt:
+            content = "def add(a, b):\n    return a + b\nprint(add(2, 2))"
+        else:
+            content = "Fixture result: 4."
+        return AIMessage(content=content)
+
+    async def search(self, query, max_results=5):
+        return {
+            "success": True,
+            "results": [
+                {
+                    "title": "Fixture",
+                    "url": "https://example.invalid",
+                    "snippet": "Synthetic evidence",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
     mock_llm = MagicMock()
-    mock_llm.invoke = MagicMock(return_value="Mock LLM response")
-    mock_llm.ainvoke = AsyncMock(return_value="Mock LLM response")
-
-    # Create a mock LLM service that returns the mock LLM
+    mock_llm.model_name = "fixture"
+    mock_llm.ainvoke = AsyncMock(side_effect=respond)
     mock_service = MagicMock(spec=LLMService)
-    mock_service.get_llm = MagicMock(return_value=mock_llm)
-
+    mock_service.get_llm.return_value = mock_llm
+    mock_service.get_llm_by_model.return_value = mock_llm
     return mock_service
 
 
@@ -230,9 +273,6 @@ class TestSpecializedAgentExecution:
 
     async def test_researcher_agent_basic_execution(self, agent_factory):
         """Test ResearcherAgent executes without errors"""
-        # Note: This test uses real LLM calls, so it may be slow
-        # In production, we'd mock the LLM responses
-
         agent = agent_factory.create_specialized_agent(
             agent_type="researcher",
             agent_id="test_researcher_exec_001",
@@ -242,13 +282,8 @@ class TestSpecializedAgentExecution:
         # Simple task that doesn't require actual web search
         task = {"query": "What is 2+2?", "depth": "standard"}
 
-        # This will fail if LLM is not available, which is expected in CI
-        # We're testing the integration, not the LLM itself
-        try:
-            result = await agent.execute(task)
-            assert "success" in result
-        except Exception as e:
-            pytest.skip(f"LLM not available for integration test: {e}")
+        result = await agent.execute(task)
+        assert result["success"], result
 
     async def test_analyst_agent_basic_execution(self, agent_factory):
         """Test AnalystAgent executes without errors"""
@@ -260,11 +295,8 @@ class TestSpecializedAgentExecution:
 
         task = {"data": {"values": [1, 2, 3, 4, 5]}, "analysis_type": "descriptive"}
 
-        try:
-            result = await agent.execute(task)
-            assert "success" in result
-        except Exception as e:
-            pytest.skip(f"LLM not available for integration test: {e}")
+        result = await agent.execute(task)
+        assert result["success"], result
 
     async def test_developer_agent_basic_execution(self, agent_factory):
         """Test DeveloperAgent executes without errors"""
@@ -279,11 +311,8 @@ class TestSpecializedAgentExecution:
             "specification": "Create a function that adds two numbers",
         }
 
-        try:
-            result = await agent.execute(task)
-            assert "success" in result
-        except Exception as e:
-            pytest.skip(f"LLM not available for integration test: {e}")
+        result = await agent.execute(task)
+        assert result["success"], result
 
 
 # ============================================================================
@@ -319,25 +348,21 @@ class TestMissionExecutorIntegration:
         )
 
         # Execute research mission
-        try:
-            result = await mission_executor.execute_mission(
-                mission_id=mission_id,
-                goal="Research what is Python programming language",
-                tenant_id=tenant_id,
-                user_id=user_id,
-                budget=100.0,
-            )
+        result = await mission_executor.execute_mission(
+            mission_id=mission_id,
+            goal="Research what is Python programming language",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            budget=100.0,
+        )
 
-            assert result["status"] in ["SUCCESS", "FAILED"]
-            assert "output" in result
-            assert "cost" in result
+        assert result["status"] == "SUCCESS", result
+        assert "output" in result
+        assert "cost" in result
 
-            # Check if specialized agent was used
-            if "agent_type" in result:
-                assert result["agent_type"] in ["researcher", "simple"]
-
-        except Exception as e:
-            pytest.skip(f"Mission execution failed (expected in CI without LLM): {e}")
+        # Check if specialized agent was used
+        if "agent_type" in result:
+            assert result["agent_type"] in ["researcher", "simple"]
 
     async def test_mission_executor_analysis_mission(self, mission_executor, marketplace):
         """Test MissionExecutor executes analysis mission with AnalystAgent"""
@@ -355,22 +380,18 @@ class TestMissionExecutorIntegration:
             agent_type="test",
         )
 
-        try:
-            result = await mission_executor.execute_mission(
-                mission_id=mission_id,
-                goal="Analyze the sales trends for Q4 2023",
-                tenant_id=tenant_id,
-                user_id=user_id,
-                budget=100.0,
-            )
+        result = await mission_executor.execute_mission(
+            mission_id=mission_id,
+            goal="Analyze the sales trends for Q4 2023",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            budget=100.0,
+        )
 
-            assert result["status"] in ["SUCCESS", "FAILED"]
+        assert result["status"] == "SUCCESS", result
 
-            if "agent_type" in result:
-                assert result["agent_type"] in ["analyst", "simple"]
-
-        except Exception as e:
-            pytest.skip(f"Mission execution failed (expected in CI without LLM): {e}")
+        if "agent_type" in result:
+            assert result["agent_type"] in ["analyst", "simple"]
 
     async def test_mission_executor_development_mission(self, mission_executor, marketplace):
         """Test MissionExecutor executes development mission with DeveloperAgent"""
@@ -388,22 +409,18 @@ class TestMissionExecutorIntegration:
             agent_type="test",
         )
 
-        try:
-            result = await mission_executor.execute_mission(
-                mission_id=mission_id,
-                goal="Write code to calculate fibonacci sequence",
-                tenant_id=tenant_id,
-                user_id=user_id,
-                budget=100.0,
-            )
+        result = await mission_executor.execute_mission(
+            mission_id=mission_id,
+            goal="Write code to calculate fibonacci sequence",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            budget=100.0,
+        )
 
-            assert result["status"] in ["SUCCESS", "FAILED"]
+        assert result["status"] == "SUCCESS", result
 
-            if "agent_type" in result:
-                assert result["agent_type"] in ["developer", "simple"]
-
-        except Exception as e:
-            pytest.skip(f"Mission execution failed (expected in CI without LLM): {e}")
+        if "agent_type" in result:
+            assert result["agent_type"] in ["developer", "simple"]
 
     async def test_mission_executor_simple_fallback(self, mission_executor, marketplace):
         """Test MissionExecutor falls back to simple execution for basic tasks"""
@@ -421,19 +438,15 @@ class TestMissionExecutorIntegration:
             agent_type="test",
         )
 
-        try:
-            result = await mission_executor.execute_mission(
-                mission_id=mission_id,
-                goal="Say hello",
-                tenant_id=tenant_id,
-                user_id=user_id,
-                budget=100.0,
-            )
+        result = await mission_executor.execute_mission(
+            mission_id=mission_id,
+            goal="Say hello",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            budget=100.0,
+        )
 
-            assert result["status"] in ["SUCCESS", "FAILED"]
-
-        except Exception as e:
-            pytest.skip(f"Mission execution failed (expected in CI without LLM): {e}")
+        assert result["status"] == "SUCCESS", result
 
 
 # ============================================================================
@@ -517,26 +530,23 @@ class TestEndToEndIntegration:
         )
 
         # Execute: Run research mission
-        try:
-            result = await mission_executor.execute_mission(
-                mission_id=mission_id,
-                goal="Research the benefits of test-driven development",
-                tenant_id=tenant_id,
-                user_id=user_id,
-                budget=100.0,
-            )
+        result = await mission_executor.execute_mission(
+            mission_id=mission_id,
+            goal="Research the benefits of test-driven development",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            budget=100.0,
+        )
 
-            # Verify: Check result structure
-            assert "status" in result
-            assert "output" in result
-            assert "cost" in result
-
-            # Verify: Check economy was updated
-            balance = await marketplace.get_balance(tenant_id, "setup_agent")
-            assert balance["balance"] < 1000.0  # Cost was deducted
-
-        except Exception as e:
-            pytest.skip(f"E2E test failed (expected in CI without LLM): {e}")
+        assert result["status"] == "SUCCESS", result
+        assert "Synthetic" not in result["output"]  # output is model synthesis, not raw snippet
+        assert "Fixture" in result["output"]
+        transactions = await marketplace.get_transactions(tenant_id)
+        charges = [
+            tx for tx in transactions if tx["mission_id"] == mission_id and tx["type"] == "charge"
+        ]
+        assert charges and sum(tx["amount"] for tx in charges) == pytest.approx(result["cost"])
+        assert all(tx["agent_id"] != "setup_agent" for tx in charges)
 
     async def test_agent_factory_to_execution_pipeline(self, agent_factory):
         """Test pipeline from factory creation to agent execution"""
@@ -555,11 +565,7 @@ class TestEndToEndIntegration:
         assert hasattr(agent, "reasoning_workflow")
 
         # Step 3: Execute simple task
-        try:
-            task = {"query": "What is 1+1?", "depth": "standard"}
-            result = await agent.execute(task)
+        task = {"query": "What is 1+1?", "depth": "standard"}
+        result = await agent.execute(task)
 
-            assert "success" in result
-
-        except Exception as e:
-            pytest.skip(f"Pipeline test failed (expected in CI without LLM): {e}")
+        assert result["success"], result

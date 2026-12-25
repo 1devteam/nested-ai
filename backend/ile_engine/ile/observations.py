@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import json
 from typing import Literal
+import builtins
 
 Polarity = Literal["supports", "refutes", "neutral"]
 Kind = Literal["relation", "utilization"]
@@ -64,7 +65,7 @@ class Observation:
         if self.kind == "utilization" and self.outcome not in ("success", "failure"):
             raise ValueError("utilization outcome must be success or failure")
 
-    def as_dict(self) -> dict[str, object]:
+    def as_dict(self) -> dict[str, builtins.object]:
         """Return the canonical JSON-compatible representation."""
         return {
             "identity": self.identity,

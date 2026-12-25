@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from unicodedata import category
+from typing import cast
 
 from .language_cooperation import (
     Cooperation,
@@ -319,7 +320,7 @@ class CooperationV3(Cooperation):
             )
             exclusions = "".join(
                 ", excluding " + self.use("geography", ("not", x), "produce", "scope_summary")[1]
-                for x in obj.exclusions
+                for x in cast(QualifiedObjective, obj).exclusions
             )
             restrictions = "; ".join(
                 self.use("restrictions", r, "produce", "scope_summary")
