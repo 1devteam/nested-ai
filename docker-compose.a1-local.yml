@@ -1,0 +1,22 @@
+# Isolated local A1 services. The actual API and browser UI run on the host.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: nested_a1
+      POSTGRES_USER: nested_a1_owner
+      POSTGRES_PASSWORD: ${A1_DB_PASSWORD:?Local installer must supply the owner secret}
+    ports:
+      - "127.0.0.1:15473:5432"
+    volumes:
+      - a1_pg:/var/lib/postgresql/data
+  broker:
+    image: nats:2.10.27
+    command: ["-js", "-sd", "/data"]
+    ports:
+      - "127.0.0.1:14273:4222"
+    volumes:
+      - a1_nats:/data
+volumes:
+  a1_pg:
+  a1_nats:
