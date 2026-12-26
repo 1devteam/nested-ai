@@ -1,5 +1,8 @@
 # Running Tests
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 OmniPath has a comprehensive test suite with over 670 tests, categorized into unit, integration, and performance tests. Running these tests is a critical part of the development workflow.
 
 ## Setting Up the Test Environment

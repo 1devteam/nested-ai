@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from backend.core.execution.profile import require_runtime
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
@@ -591,59 +592,43 @@ async def execute_specialized_agent(
     - Analyst: `{"data": {...}, "analysis_type": "descriptive"}`
     - Developer: `{"task_type": "generate", "specification": "Create a sorting function"}`
     """
-    import time
-    from backend.agents.factory.agent_factory import AgentFactory
-    from backend.integrations.llm.llm_service import LLMService
-    from backend.config.settings import settings
+    from backend.core.execution.profile import current, token
 
-    start_time = time.time()
-
-    try:
-        # Create LLM service and agent factory
-        llm_service = LLMService(settings)
-        factory = AgentFactory(llm_service)
-
-        # Validate agent type
-        if request.agent_type.lower() not in ["researcher", "analyst", "developer"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid agent type: {request.agent_type}. Must be: researcher, analyst, or developer",  # noqa: E501
-            )
-
-        # Create specialized agent
-        agent_id = f"direct_{request.agent_type}_{uuid.uuid4().hex[:8]}"
-        agent = factory.create_specialized_agent(
-            agent_type=request.agent_type,
-            agent_id=agent_id,
-            tenant_id=current_user["tenant_id"],
-        )
-
-        # Execute the task
-        result = await agent.execute(request.task)
-
-        # Calculate execution time
-        execution_time_ms = (time.time() - start_time) * 1000
-
-        # Calculate cost (simple model for now)
-        cost = 2.0  # Base cost for specialized agent execution
-
-        return SpecializedAgentExecuteResponse(
-            success=result.get("success", False),
-            agent_type=request.agent_type,
-            agent_id=agent_id,
-            output=result,
-            execution_time_ms=execution_time_ms,
-            cost=cost,
-        )
-
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        logger.error(f"Specialized agent execution failed: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Agent execution failed: {str(e)}",
-        )
+    require_runtime()
+    rt = current()
+    if request.agent_type.lower() in ("analyst","developer"):
+        role=request.agent_type.lower()
+        key=await rt.submit_specialized(current_user,token(),role,request.task)
+        await rt.drain_one(key,current_user["tenant_id"],"direct:"+token())
+        view=rt.mission(current_user,rt.public(key))
+        return SpecializedAgentExecuteResponse(success=view["status"]=="completed",
+                    agent_type=role,agent_id=view["id"],output=view,execution_time_ms=0,cost=0)
+    if (
+        request.agent_type.lower() != "researcher"
+        or request.task.get("depth", "standard") != "standard"
+        or set(request.task) - {"query", "depth"}
+    ):
+        raise HTTPException(422, "Specialized task is outside fixture proof scope")
+    key = await rt.submit(
+        current_user,
+        token(),
+        request.task.get("query"),
+        {
+            "entry": "direct",
+            "agent_id": "researcher",
+            "context": {"depth": "standard"},
+        },
+    )
+    await rt.drain_one(key, current_user["tenant_id"], "direct:" + token())
+    view = rt.mission(current_user, rt.public(key))
+    return SpecializedAgentExecuteResponse(
+        success=view["status"] == "completed",
+        agent_type="researcher",
+        agent_id=view["id"],
+        output=view,
+        execution_time_ms=0,
+        cost=0,
+    )
 
 
 @router.get("/tools", response_model=Dict[str, Any])

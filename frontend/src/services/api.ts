@@ -71,7 +71,7 @@ export const auth = {
 export const agents = {
   list: (params?: { tenant_id?: string; status?: string; limit?: number }) => {
     const qs = new URLSearchParams(params as Record<string, string>).toString();
-    return request<Agent[]>(`/agents${qs ? '?' + qs : ''}`);
+    return request<Array<Agent & {id: string; type: Agent["agent_type"]}>>(`/agents${qs ? '?' + qs : ''}`).then(rows => rows.map(a => ({...a, agent_id: a.id, agent_type: a.type})));
   },
   get: (id: string) => request<Agent>(`/agents/${id}`),
   create: (data: Partial<Agent>) =>
@@ -84,17 +84,24 @@ export const agents = {
 };
 
 // ---- Missions ----
+type NativeMission = {id: string; objective: string; status: string; agent_id: string; tenant_id: string; created_at: string; started_at?: string; completed_at?: string; result?: {artifacts?: unknown[]; terminal_receipt?: string; execution?: string; model_used?: boolean}; steps?: Mission["steps"]; cost?: number; paper_cost_cents?: number|null; error?: string};
+function missionView(x: NativeMission): Mission {
+  const status = (x.status === 'running' ? 'executing' : x.status) as Mission["status"];
+  return {mission_id:x.id, goal:x.objective, status, agent_id:x.agent_id, tenant_id:x.tenant_id,
+    created_at:x.created_at, started_at:x.started_at, completed_at:x.completed_at, credits_used:x.cost || 0, paper_cost_cents:x.paper_cost_cents ?? undefined, execution:x.result?.execution,
+    steps:x.steps, result:x.result ? {summary:x.result.terminal_receipt ? 'Verified receipt: '+x.result.terminal_receipt : 'Result received', output:JSON.stringify(x.result.artifacts ?? [],null,2), success:status==='completed'} : undefined};
+}
 export const missions = {
-  list: (params?: { tenant_id?: string; status?: string; limit?: number; offset?: number }) => {
-    const qs = new URLSearchParams(params as Record<string, string>).toString();
-    return request<PaginatedResponse<Mission>>(`/missions${qs ? '?' + qs : ''}`);
+  list: async (params?: { tenant_id?: string; status?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams({...params, ...(params?.status==='executing' ? {status:'running'} : {})} as Record<string,string>).toString();
+    const rows = await request<NativeMission[]>(`/missions${qs ? '?' + qs : ''}`);
+    return {items:rows.map(missionView),total:rows.length};
   },
-  get: (id: string) => request<Mission>(`/missions/${id}`),
-  create: (data: { goal: string; tenant_id?: string; budget_limit?: number }) =>
-    request<Mission>('/missions', { method: 'POST', body: JSON.stringify(data) }),
-  cancel: (id: string) =>
-    request<Mission>(`/missions/${id}/cancel`, { method: 'POST' }),
-  getResult: (id: string) => request<Mission>(`/missions/${id}`),
+  get: (id: string) => request<NativeMission>(`/missions/${id}`).then(missionView),
+  create: (data: { goal: string; agent_id: string }) =>
+    request<NativeMission>('/missions', {method:'POST',body:JSON.stringify({objective:data.goal,agent_id:data.agent_id}),headers:{'Idempotency-Key':crypto.randomUUID()}}).then(missionView),
+  cancel: (id: string) => request<NativeMission>(`/missions/${id}/cancel`,{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()}}).then(missionView),
+  getResult: (id: string) => request<NativeMission>(`/missions/${id}`).then(missionView),
 };
 
 // ---- Economy ----
@@ -180,19 +187,19 @@ export const dashboard = {
         active_agents: activeAgents,
         running_missions: runningMissions,
         completed_missions_today: completedToday,
-        total_credits: 50000, // placeholder until economy endpoint is live
+        total_credits: null,
         credits_spent_today: creditsSpentToday,
-        compliance_score: 94,
-        system_health: 'healthy',
+        compliance_score: null,
+        system_health: 'unverified',
       };
     } catch {
       return {
         active_agents: 0,
         running_missions: 0,
         completed_missions_today: 0,
-        total_credits: 0,
+        total_credits: null,
         credits_spent_today: 0,
-        compliance_score: 0,
+        compliance_score: null,
         system_health: 'degraded',
       };
     }

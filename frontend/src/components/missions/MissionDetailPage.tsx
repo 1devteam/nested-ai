@@ -72,7 +72,7 @@ export default function MissionDetailPage() {
     );
   }
 
-  const progress = mission.progress_percentage ?? (mission.status === 'completed' ? 100 : mission.status === 'failed' ? 0 : 50);
+  const progress = mission.progress_percentage ?? (mission.status === 'completed' ? 100 : 0);
   const budgetPct = mission.budget_limit ? Math.round((mission.credits_used / mission.budget_limit) * 100) : 0;
 
   return (
@@ -136,7 +136,7 @@ export default function MissionDetailPage() {
         <div style={{ marginTop: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-2)', marginBottom: 6 }}>
             <span>Progress</span>
-            <span>{progress}%</span>
+            <span>{mission.progress_percentage === undefined && mission.status !== 'completed' ? 'Not reported' : progress+'%'}</span>
           </div>
           <div style={{ height: 6, background: 'var(--surface-2)', borderRadius: 3, overflow: 'hidden' }}>
             <div style={{

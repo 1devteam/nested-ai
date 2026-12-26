@@ -1,5 +1,8 @@
 # Secure Secrets Management for Omnipath
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](README.md).
+
+
 **Author:** Manus AI  
 **Date:** January 28, 2026
 

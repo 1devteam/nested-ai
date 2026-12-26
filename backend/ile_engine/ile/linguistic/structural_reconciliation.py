@@ -57,6 +57,32 @@ class ReconciledCooperation(SupportedCooperation):
             raise AttributeError("pinned mechanism binding: " + name)
         super().__delattr__(name)
 
+    def clause_units(self,source: str):
+        """Normalize complete syntactic units, never silently drop a residual.
+        Same V4 composition/lexical/geographic owners interpret every unit.
+        """
+        num=r"(?:\d+|"+ "|".join(map(re.escape,self.quantities.words))+r")"
+        for unit in super().clause_units(source):
+            clause=unit.strip()
+            if clause.startswith("please "):clause=clause[7:].strip()
+            # A three-part fragment explicitly names category, location and quantity.
+            fragment=re.fullmatch(r"([^,]+),\s*([^,]+),\s*("+num+r")",clause)
+            if fragment:
+                clause=f"{fragment[1]} in {fragment[2]}, {fragment[3]}"
+            # Only a wholly recognized disjunction under one explicit negation
+            # can distribute that negation across its targets. Unknown remains.
+            negative=re.fullmatch(r"(do not|don't) (.+)",clause)
+            if negative and " or " in negative[2]:
+                parts=[negative[1]+" "+p for p in negative[2].split(" or ")]
+                try:
+                    interpreted=[self.restrictions.convert(p,"interpret") for p in parts]
+                except ValueError:pass
+                else:
+                    if all(x[1]=="anyone" for x in interpreted):
+                        yield from parts
+                        continue
+            yield clause
+
     def inspect_text(self, text: str, consumer: str) -> tuple[WordObservation, ...]:
         """Record expected advisory runtime failure without changing meaning."""
         try:

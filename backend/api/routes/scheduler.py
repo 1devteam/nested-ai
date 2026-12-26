@@ -19,6 +19,7 @@ only manage jobs belonging to their own tenant.
 Built with Pride for Obex Blackvault
 """
 
+from backend.core.execution.profile import require_runtime
 from fastapi import APIRouter, HTTPException, status, Depends
 from pydantic import BaseModel, Field
 from typing import Any, Dict, List, Optional
@@ -27,6 +28,8 @@ from backend.api.routes.auth import get_current_user
 from backend.core.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+from backend.core.execution.profile import current, token, conflict
 
 router = APIRouter(prefix="/api/v1/scheduler", tags=["scheduler"])
 
@@ -47,14 +50,18 @@ class CreateJobRequest(BaseModel):
         None, description="Cron expression (required when trigger_type='cron')"
     )
     interval_seconds: Optional[int] = Field(
-        None, ge=1, description="Interval in seconds (required when trigger_type='interval')"
+        None,
+        ge=1,
+        description="Interval in seconds (required when trigger_type='interval')",
     )
     mission_payload: Dict[str, Any] = Field(
-        ..., description="Mission specification submitted to MissionExecutor on each trigger"
+        ...,
+        description="Mission specification submitted to MissionExecutor on each trigger",
     )
     max_runs: Optional[int] = Field(
         None, ge=1, description="Maximum number of runs (None = unlimited)"
     )
+    nominal_start: Optional[str] = Field(None, description="UTC-aware first nominal interval occurrence, catch up in order")
 
 
 class UpdateJobRequest(BaseModel):
@@ -64,6 +71,7 @@ class UpdateJobRequest(BaseModel):
     description: Optional[str] = None
     mission_payload: Optional[Dict[str, Any]] = None
     max_runs: Optional[int] = Field(None, ge=1)
+    expected_revision: Optional[int] = Field(None, ge=1)
 
 
 class JobResponse(BaseModel):
@@ -82,6 +90,8 @@ class JobResponse(BaseModel):
     is_active: bool
     max_runs: Optional[int]
     run_count: int
+    revision: Optional[int] = None
+    strategy_history: List[Dict[str, Any]] = []
     last_run_at: Optional[str]
     next_run_at: Optional[str]
     last_run_status: Optional[str]
@@ -103,19 +113,6 @@ class TriggerResponse(BaseModel):
 # =============================================================================
 
 
-def _get_scheduler_service():
-    """
-    Retrieve the SchedulerService singleton stored in the main module.
-
-    Returns None if the scheduler was not initialised (non-fatal for reads,
-    but write operations will raise 503).
-    """
-    try:
-        from backend.main import get_scheduler_service
-
-        return get_scheduler_service()
-    except (ImportError, AttributeError):
-        return None
 
 
 # =============================================================================
@@ -139,41 +136,8 @@ async def create_job(
     The job will be registered with APScheduler immediately and will fire
     according to the specified trigger (cron or interval).
     """
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    user_id = current_user["user_id"]
-
-    try:
-        job = await scheduler.create_job(
-            tenant_id=tenant_id,
-            agent_id=request.agent_id,
-            created_by=user_id,
-            name=request.name,
-            description=request.description,
-            trigger_type=request.trigger_type,
-            cron_expression=request.cron_expression,
-            interval_seconds=request.interval_seconds,
-            mission_payload=request.mission_payload,
-            max_runs=request.max_runs,
-        )
-        return job
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc),
-        )
-    except Exception as exc:
-        logger.error(f"Failed to create job: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create scheduled job",
-        )
+    require_runtime()
+    return await current().create_schedule(current_user, token(), request)
 
 
 @router.get(
@@ -190,23 +154,8 @@ async def list_jobs(
 
     Pass ``active_only=true`` to filter out paused jobs.
     """
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    try:
-        jobs = await scheduler.list_jobs(tenant_id=tenant_id, active_only=active_only)
-        return jobs
-    except Exception as exc:
-        logger.error(f"Failed to list jobs: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to list scheduled jobs",
-        )
+    require_runtime()
+    return current().schedule_list(current_user, active_only)
 
 
 @router.get(
@@ -219,21 +168,8 @@ async def get_job(
     current_user: dict = Depends(get_current_user),
 ):
     """Get the details of a single scheduled job."""
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    job = await scheduler.get_job(job_id=job_id, tenant_id=tenant_id)
-    if job is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Job {job_id} not found",
-        )
-    return job
+    require_runtime()
+    return current().schedule_view(current_user, job_id)
 
 
 @router.put(
@@ -252,53 +188,10 @@ async def update_job(
     Trigger configuration (cron_expression / interval_seconds) cannot be
     changed after creation — delete and recreate the job instead.
     """
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-
-    # Verify ownership
-    job = await scheduler.get_job(job_id=job_id, tenant_id=tenant_id)
-    if job is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Job {job_id} not found",
-        )
-
-    try:
-        from sqlalchemy import update as sa_update
-        from backend.database.models import ScheduledJob
-        from datetime import datetime
-
-        updates: Dict[str, Any] = {"updated_at": datetime.utcnow()}
-        if request.name is not None:
-            updates["name"] = request.name
-        if request.description is not None:
-            updates["description"] = request.description
-        if request.mission_payload is not None:
-            updates["mission_payload"] = request.mission_payload
-        if request.max_runs is not None:
-            updates["max_runs"] = request.max_runs
-
-        if len(updates) > 1:  # More than just updated_at
-            async with scheduler._session_factory() as session:
-                await session.execute(
-                    sa_update(ScheduledJob).where(ScheduledJob.id == job_id).values(**updates)
-                )
-                await session.commit()
-
-        return await scheduler.get_job(job_id=job_id, tenant_id=tenant_id)
-
-    except Exception as exc:
-        logger.error(f"Failed to update job {job_id}: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to update scheduled job",
-        )
+    require_runtime()
+    if request.expected_revision is not None:
+        return current().revise_strategy(current_user,job_id,request)
+    conflict("Immutable candidate schedule; explicit strategic revision required")
 
 
 @router.delete(
@@ -311,27 +204,8 @@ async def delete_job(
     current_user: dict = Depends(get_current_user),
 ):
     """Permanently delete a scheduled job from the DB and APScheduler."""
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    try:
-        await scheduler.delete_job(job_id=job_id, tenant_id=tenant_id)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )
-    except Exception as exc:
-        logger.error(f"Failed to delete job {job_id}: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete scheduled job",
-        )
+    require_runtime()
+    return current().schedule_change(current_user, job_id, False, True)
 
 
 @router.post(
@@ -349,27 +223,8 @@ async def pause_job(
     The job record is retained in the database but removed from APScheduler.
     It can be resumed at any time via the ``/resume`` endpoint.
     """
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    try:
-        return await scheduler.pause_job(job_id=job_id, tenant_id=tenant_id)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )
-    except Exception as exc:
-        logger.error(f"Failed to pause job {job_id}: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to pause scheduled job",
-        )
+    require_runtime()
+    return current().schedule_change(current_user, job_id, False)
 
 
 @router.post(
@@ -382,27 +237,8 @@ async def resume_job(
     current_user: dict = Depends(get_current_user),
 ):
     """Resume a previously paused scheduled job."""
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
-
-    tenant_id = current_user["tenant_id"]
-    try:
-        return await scheduler.resume_job(job_id=job_id, tenant_id=tenant_id)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )
-    except Exception as exc:
-        logger.error(f"Failed to resume job {job_id}: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to resume scheduled job",
-        )
+    require_runtime()
+    return current().schedule_change(current_user, job_id, True)
 
 
 @router.post(
@@ -420,29 +256,12 @@ async def trigger_job(
     This is useful for testing a job or for one-off manual execution.
     The job's run_count is incremented and last_run_at is updated.
     """
-    scheduler = _get_scheduler_service()
-    if scheduler is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Scheduler service not available",
-        )
+    require_runtime()
+    return current().fire(current_user, job_id, "manual", token())
 
-    tenant_id = current_user["tenant_id"]
-    try:
-        mission_id = await scheduler.trigger_now(job_id=job_id, tenant_id=tenant_id)
-        return TriggerResponse(
-            job_id=job_id,
-            mission_id=mission_id,
-            message=f"Job {job_id} triggered. Mission {mission_id} is running.",
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )
-    except Exception as exc:
-        logger.error(f"Failed to trigger job {job_id}: {exc}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to trigger scheduled job",
-        )
+
+@router.get("/jobs/{job_id}/economic-history")
+async def economic_history(job_id: str,current_user: dict=Depends(get_current_user)):
+    if not current():raise HTTPException(503,"Canonical economic schedule profile unavailable")
+    from backend.core.execution.economic_cycle import EconomicCycle
+    return EconomicCycle(current()).history(current_user,job_id)

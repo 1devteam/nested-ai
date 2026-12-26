@@ -39,6 +39,14 @@ def _mission_span(name: str):
 # Get metrics instance inside methods to avoid early initialization issues
 
 
+class PaperModelUnavailable(RuntimeError):
+    """The selected model could not return a pre-work response."""
+
+
+class PaperPlanDenied(ValueError):
+    """Configured plan was rejected before any mission tool could run."""
+
+
 class MissionComplexity(Enum):
     """Mission complexity levels"""
 
@@ -67,6 +75,12 @@ class MissionExecutor:
         self.agent_factory = AgentFactory(llm_service)
         self.active_missions: Dict[str, Dict[str, Any]] = {}
         self.status_callback = None
+        self.canonical_performer = False
+
+    async def _credit_charge(self,**kwargs):
+        if self.canonical_performer:
+            return None  # estimate only; actual fixture expense is receipt-bound
+        return await self.marketplace.charge(**kwargs)
 
     def set_status_callback(self, callback):
         """
@@ -185,13 +199,19 @@ class MissionExecutor:
                         "status": "REJECTED",
                         "reason": validation_result["reason"],
                         "risk_score": validation_result["risk_score"],
+                        **({"pre_work_denied":"guardian_denied"} if isinstance(getattr(self.llm_service,"paper_model",None),str) else {}),
                     }
 
                 # Phase 2: Commander analyzes and plans
                 await self._update_status(mission_id, "RUNNING", step="planning")
-                plan = await self._create_execution_plan(
-                    mission_id, goal, tenant_id, budget, language_context=language_context
-                )
+                try:
+                    plan = await self._create_execution_plan(
+                        mission_id, goal, tenant_id, budget, language_context=language_context
+                    )
+                except PaperPlanDenied:
+                    # No performer or tool has been invoked. This is a known
+                    # pre-work rejection, not inference of an unknown effect.
+                    return {"mission_id":mission_id,"status":"REJECTED","pre_work_denied":"invalid_plan"}
 
                 # Update status to RUNNING with complexity
                 get_metrics().record_mission_start(complexity=plan.get("complexity", "unknown"))
@@ -211,7 +231,7 @@ class MissionExecutor:
                 await self._archive_mission(mission_id, goal, plan, result, tenant_id)
 
                 # Phase 5: Reward successful agents
-                if result["status"] == "SUCCESS":
+                if result["status"] == "SUCCESS" and not self.canonical_performer:
                     await self._distribute_rewards(mission_id, plan, result, tenant_id)
 
                 # Record metrics
@@ -257,7 +277,7 @@ class MissionExecutor:
 
                 # Governance hook: Record mission completion — use the
                 # primary_agent_id that was embedded in the plan during Phase 2.
-                primary_agent_id = plan.get("primary_agent_id", f"agent_{mission_id}")
+                primary_agent_id = plan.get("primary_agent_id")
                 try:
                     asyncio.create_task(
                         governance_hooks.on_mission_completed(
@@ -278,8 +298,16 @@ class MissionExecutor:
                     "cost": result.get("cost", 0.0),
                     "duration_seconds": duration,
                     "agents_used": result.get("agents_used", []),
+                    **(
+                        {"supplied_assertions": result["supplied_assertions"]}
+                        if "supplied_assertions" in result
+                        else {}
+                    ),
                 }
 
+            except PaperModelUnavailable:
+                # Only Guardian/Commander invoke the typed pre-work wrapper.
+                return {"mission_id":mission_id,"status":"REJECTED","pre_work_denied":"model_unavailable"}
             except Exception as e:
                 if span is not None:
                     span.record_exception(e)
@@ -316,6 +344,15 @@ class MissionExecutor:
                         logger.warning(f"Event store append failed (non-fatal): {_ev_err}")
 
                 return {"mission_id": mission_id, "status": "ERROR", "error": str(e)}
+
+    async def _pre_work_model_response(self,llm,messages):
+        if not isinstance(getattr(self.llm_service,"paper_model",None),str):
+            return await llm.ainvoke(messages)
+        import httpx
+        from ollama import ResponseError
+        try:return await llm.ainvoke(messages)
+        except (httpx.HTTPError,ResponseError,ConnectionError,TimeoutError):
+            raise PaperModelUnavailable("Configured model response unavailable") from None
 
     async def _validate_mission(
         self, mission_id: str, goal: str, tenant_id: str, *, language_context: str = ""
@@ -355,7 +392,7 @@ class MissionExecutor:
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await llm.ainvoke(messages)
+            response = await self._pre_work_model_response(llm,messages)
 
             # Parse LLM response (simplified - production would use structured output)
             try:
@@ -432,16 +469,19 @@ class MissionExecutor:
                 "}"
             )
 
+            paper_model=getattr(self.llm_service,"paper_model",None)
+            if isinstance(paper_model,str):user_prompt+=f"\nOnly configured paper model is {paper_model}. Select exactly that model."
             messages = [
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await llm.ainvoke(messages)
+            response = await self._pre_work_model_response(llm,messages)
 
             try:
                 plan = json.loads(response.content)
             except Exception:
+                if isinstance(paper_model,str):raise PaperPlanDenied("Invalid configured paper plan") from None
                 plan = {
                     "complexity": "simple",
                     "steps": [goal],
@@ -450,12 +490,15 @@ class MissionExecutor:
                     "requires_tools": [],
                 }
 
-            # Ensure a stable primary_agent_id is embedded in the plan so that
-            # governance hooks can reference a real agent identifier rather than
-            # a placeholder.  The id is deterministic for the mission so that
-            # repeated calls return the same value.
-            if "primary_agent_id" not in plan:
-                plan["primary_agent_id"] = f"agent_{mission_id}"
+            if isinstance(paper_model,str) and (not isinstance(plan,dict) or plan.get("model_selection")!=paper_model
+                or plan.get("complexity") not in ("simple","moderate","complex")
+                or not isinstance(plan.get("steps"),list) or not 0<len(plan["steps"])<=10
+                or any(not isinstance(x,str) or not 0<len(x)<=1000 for x in plan["steps"])
+                or not isinstance(plan.get("requires_tools"),list) or any(x!="web_search" for x in plan["requires_tools"])
+                or type(plan.get("estimated_total_cost")) not in (int,float) or not 0<=plan["estimated_total_cost"]<=100):
+                raise PaperPlanDenied("Plan outside qualified paper model, tool or work scope")
+            # Model text cannot assign the identity of an agent that has not run.
+            plan.pop("primary_agent_id", None)
 
             await self.event_bus.publish(
                 "mission.planned",
@@ -501,6 +544,12 @@ class MissionExecutor:
                     )
                     return await self._execute_with_agents(mission_id, plan, tenant_id)
 
+                # Bind lineage to the actual created agent, not a mission-derived
+                # pseudo-ID or Commander output. Wait for its existing observer.
+                registration = getattr(agent, "governance_registration", None)
+                if isinstance(registration, asyncio.Task):
+                    await registration
+                plan["primary_agent_id"] = agent.agent_id
                 # Log agent selection
                 agent_type = agent.agent_type
                 logger.info(
@@ -508,7 +557,7 @@ class MissionExecutor:
                 )
 
                 # Charge initial cost for agent invocation
-                await self.marketplace.charge(
+                await self._credit_charge(
                     tenant_id=tenant_id,
                     agent_id=agent.agent_id,
                     amount=2.0,  # Base cost for specialized agent
@@ -549,7 +598,7 @@ class MissionExecutor:
 
                 # Charge additional costs if needed
                 if reasoning_cost + tool_cost > 0:
-                    await self.marketplace.charge(
+                    await self._credit_charge(
                         tenant_id=tenant_id,
                         agent_id=agent.agent_id,
                         amount=reasoning_cost + tool_cost,
@@ -587,7 +636,7 @@ class MissionExecutor:
                     else:
                         output = str(result)
 
-                    return {
+                    response = {
                         "status": "SUCCESS",
                         "output": output,
                         "cost": total_cost,
@@ -596,6 +645,23 @@ class MissionExecutor:
                         "reasoning_used": True,
                         "tools_used": plan.get("requires_tools", []),
                     }
+                    # Candidate internal work handoff: typed supplied source assertions,
+                    # never model prose or independently verified evidence.
+                    fields = ("id", "name", "category", "city", "evidence")
+                    sources = result.get("sources")
+                    if (
+                        agent_type == "researcher"
+                        and isinstance(sources, list)
+                        and all(
+                            isinstance(record, dict)
+                            and all(isinstance(record.get(f), str) for f in fields)
+                            for record in sources
+                        )
+                    ):
+                        response["supplied_assertions"] = [
+                            {f: record[f] for f in fields} for record in sources
+                        ]
+                    return response
                 else:
                     # Agent execution failed, return error
                     error_msg = result.get("error", "Unknown error")
@@ -611,6 +677,9 @@ class MissionExecutor:
 
             except Exception as e:
                 logger.error(f"Mission {mission_id}: Specialized agent execution failed: {e}")
+                # Configured paper work must never fall back to an unqualified model/path.
+                if isinstance(getattr(self.llm_service,"paper_model",None),str):
+                    return {"status":"FAILED","error":"Configured paper agent unavailable","agents_used":[]}
                 # Fall back to simple execution on error
                 logger.info(f"Mission {mission_id}: Falling back to simple execution")
                 return await self._execute_with_agents(mission_id, plan, tenant_id)
@@ -633,7 +702,7 @@ class MissionExecutor:
                 get_metrics().record_agent_invocation("executor", model_name)
 
                 # Charge for resource usage
-                await self.marketplace.charge(
+                await self._credit_charge(
                     tenant_id=tenant_id,
                     agent_id=f"agent_executor_{i}",
                     amount=1.0,  # Base cost, will be updated with actual
@@ -699,7 +768,7 @@ class MissionExecutor:
 
         llm = self.llm_service.get_llm_by_model("gpt-3.5-turbo", tenant_id)
 
-        await self.marketplace.charge(
+        await self._credit_charge(
             tenant_id=tenant_id,
             agent_id=f"swarm_agent_{uuid.uuid4().hex[:8]}",
             amount=0.5,

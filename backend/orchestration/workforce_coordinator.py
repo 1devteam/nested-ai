@@ -190,140 +190,8 @@ class WorkforceCoordinator:
         run_id: str | None = None,
         language_input: WorkforceLanguageInput | None = None,
     ) -> Dict[str, Any]:
-        """
-        Execute a full workforce run for the given goal.
-
-        Args:
-            workforce_id: Stable identifier for this workforce configuration.
-            goal: High-level objective in natural language.
-            tenant_id: Tenant scope.
-            user_id: Requesting user.
-            roles: Optional list of AgentRole values to include. Defaults to
-                   [researcher, analyst, writer].
-            pipeline_type: "sequential" | "parallel" | "mixed".
-            budget: Optional credit budget cap.
-            run_id: Optional host-assigned execution locator for background dispatch.
-            language_input: Internal provenance for a composed commercial prompt.
-
-        Returns:
-            Dict with run_id, status, output, cost, agents_used, sub_missions.
-        """
-        run_id = run_id or str(uuid.uuid4())
-        if run_id in self._runs:
-            raise ValueError("workforce run identity already exists")
-        run = WorkforceRun(
-            run_id=run_id,
-            workforce_id=workforce_id,
-            goal=goal,
-            tenant_id=tenant_id,
-            status=WorkforceStatus.PENDING,
-        )
-        self._runs[run_id] = run
-
-        await self._emit_event(
-            run_id=run_id,
-            event_type="workforce.started",
-            data={
-                "workforce_id": workforce_id,
-                "goal": goal,
-                "tenant_id": tenant_id,
-                "user_id": user_id,
-                "pipeline_type": pipeline_type,
-            },
-        )
-
-        try:
-            run.started_at = datetime.utcnow()
-
-            # Phase 1: Commander decomposes goal into sub-missions
-            run.status = WorkforceStatus.PLANNING
-            effective_roles = (
-                [AgentRole(role) for role in roles]
-                if roles
-                else [
-                    AgentRole.RESEARCHER,
-                    AgentRole.ANALYST,
-                    AgentRole.WRITER,
-                ]
-            )
-            language = await prepare_work_language(
-                language_input.source if language_input else goal,
-                consumer=language_input.consumer if language_input else "workforce",
-                tenant_id=tenant_id,
-                operation_id=run_id,
-                related_operations=(
-                    f"workforce:{workforce_id}",
-                    *(language_input.related_operations if language_input else ()),
-                ),
-            )
-            language_context = language.prompt_context() if language else ""
-            plan = await self._plan(
-                run_id=run_id,
-                goal=goal,
-                tenant_id=tenant_id,
-                roles=effective_roles,
-                pipeline_type=pipeline_type,
-                language_context=language_context,
-            )
-            run.plan = plan
-            for sm in plan.sub_missions:
-                run.sub_missions[sm.sub_mission_id] = sm
-
-            # Phase 2: Execute sub-missions in dependency order
-            run.status = WorkforceStatus.RUNNING
-            await self._execute_plan(run=run, tenant_id=tenant_id, user_id=user_id)
-
-            # Phase 3: Aggregate results
-            run.status = WorkforceStatus.AGGREGATING
-            final_output = await self._aggregate(
-                run=run, tenant_id=tenant_id, language_context=language_context
-            )
-            run.final_output = final_output
-
-            # Determine final status
-            failed_count = sum(
-                1 for sm in run.sub_missions.values() if sm.status == SubMissionStatus.FAILED
-            )
-            if failed_count == 0:
-                run.status = WorkforceStatus.COMPLETED
-            elif failed_count < len(run.sub_missions):
-                run.status = WorkforceStatus.PARTIALLY_FAILED
-            else:
-                run.status = WorkforceStatus.FAILED
-
-            run.completed_at = datetime.utcnow()
-
-            await self._emit_event(
-                run_id=run_id,
-                event_type="workforce.completed",
-                data={
-                    "workforce_id": workforce_id,
-                    "status": run.status.value,
-                    "cost": run.cost,
-                    "agents_used": run.agents_used,
-                    "sub_mission_count": len(run.sub_missions),
-                    "failed_count": failed_count,
-                },
-            )
-
-            return self._serialize_run(run)
-
-        except Exception as exc:
-            run.status = WorkforceStatus.FAILED
-            run.error = str(exc)
-            run.completed_at = datetime.utcnow()
-
-            await self._emit_event(
-                run_id=run_id,
-                event_type="workforce.failed",
-                data={
-                    "workforce_id": workforce_id,
-                    "error": str(exc),
-                },
-            )
-
-            logger.error(f"Workforce run {run_id} failed: {exc}", exc_info=True)
-            return self._serialize_run(run)
+        """Retired direct producer; the existing canonical lifecycle owns actual work."""
+        raise RuntimeError("Canonical admission/coordination is required")
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         """Return serialized run state, or None if not found."""
@@ -349,6 +217,9 @@ class WorkforceCoordinator:
         pipeline_type: str,
         *,
         language_context: str = "",
+        strict: bool = False,
+        native_objectives=None,
+        verified_report: bool = False,
     ) -> WorkforcePlan:
         """
         Use the Commander LLM to decompose the goal into typed sub-missions.
@@ -356,6 +227,28 @@ class WorkforceCoordinator:
         The LLM is given the goal and the available roles, and asked to
         produce a JSON plan. We then parse and validate the plan.
         """
+        if native_objectives is not None:
+            # ILE already produced exact directives. Construct the existing
+            # plan dialect; application verifies inventory, scope and graph.
+            from collections import Counter
+            expected=Counter({AgentRole.RESEARCHER:len(native_objectives)})
+            if verified_report:expected.update((AgentRole.ANALYST,AgentRole.WRITER,AgentRole.REVIEWER))
+            if (not native_objectives or len(native_objectives)>8 or Counter(roles)!=expected
+                or any(not 1<=x[2]<=10 for x in native_objectives)):
+                raise ValueError("Unresolved native workforce contract")
+            tasks=[]
+            for i,(_,_,_,directive) in enumerate(native_objectives):
+                key=f"native-{i}"
+                deps=[tasks[-1].sub_mission_id] if tasks and pipeline_type=="sequential" and not verified_report else []
+                tasks.append(SubMission(key,AgentRole.RESEARCHER,directive,depends_on=deps))
+            if verified_report:
+                for role,label,deps in (
+                    (AgentRole.ANALYST,"Analyze verified predecessor research.",[x.sub_mission_id for x in tasks]),
+                    (AgentRole.WRITER,"Draft verified evidence report.",["native-analyst"]),
+                    (AgentRole.REVIEWER,"Review verified evidence report.",["native-writer"]),
+                ):
+                    tasks.append(SubMission("native-"+role.value,role,label,depends_on=deps))
+            return WorkforcePlan(run_id,run_id,goal,tasks,pipeline_type)
         llm = self.llm_service.get_llm("commander", tenant_id)
 
         role_list = ", ".join(r.value for r in roles)
@@ -413,6 +306,8 @@ Rules:
             plan_data = json.loads(raw)
 
         except Exception as exc:
+            if strict:
+                raise ValueError("Commander plan unavailable") from exc
             logger.warning(f"Commander planning LLM failed ({exc}), using default plan")
             # Fallback: one sub-mission per role, sequential
             plan_data = {
@@ -420,6 +315,36 @@ Rules:
                 "sub_missions": [{"role": r.value, "goal": goal, "depends_on": []} for r in roles],
             }
 
+        if strict:
+            items = plan_data.get("sub_missions") if isinstance(plan_data, dict) else None
+            if (
+                not isinstance(items, list)
+                or not items
+                or len(items) > len(roles)
+                or plan_data.get("pipeline_type") != pipeline_type
+            ):
+                raise ValueError("Commander plan has invalid inventory")
+            for idx, item in enumerate(items):
+                if (
+                    not isinstance(item, dict)
+                    or item.get("role") not in [r.value for r in roles]
+                    or not isinstance(item.get("goal"), str)
+                ):
+                    raise ValueError("Commander plan has invalid task")
+                deps = item.get("depends_on")
+                if (
+                    not isinstance(deps, list)
+                    or any(type(d) is not int or d < 0 or d >= idx for d in deps)
+                    or len(set(deps)) != len(deps)
+                ):
+                    raise ValueError("Commander plan has invalid dependency")
+                if (
+                    pipeline_type == "sequential"
+                    and deps != ([idx - 1] if idx else [])
+                    or pipeline_type == "parallel"
+                    and deps
+                ):
+                    raise ValueError("Commander plan violates requested pipeline")
         # Build SubMission objects
         sub_missions: List[SubMission] = []
         raw_sms = plan_data.get("sub_missions", [])

@@ -82,15 +82,15 @@ export default function OverviewPage() {
             value={(stats?.credits_spent_today ?? 0).toLocaleString()}
             delta="today"
             deltaDir="down"
-            progress={Math.min(100, ((stats?.credits_spent_today ?? 0) / (stats?.total_credits ?? 1)) * 100)}
+            progress={stats?.total_credits ? Math.min(100,(stats.credits_spent_today/stats.total_credits)*100) : 0}
             progressVariant="warning"
           />
           <StatCard
             label="Compliance Score"
-            value={`${stats?.compliance_score ?? 94}%`}
-            delta="PRIDE Protocol active"
+            value={stats?.compliance_score == null ? "Not verified" : stats.compliance_score+"%"}
+            delta="Independent evidence required"
             deltaDir="up"
-            progress={stats?.compliance_score ?? 94}
+            progress={stats?.compliance_score ?? 0}
             progressVariant="success"
           />
         </div>

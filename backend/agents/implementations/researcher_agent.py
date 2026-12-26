@@ -82,10 +82,19 @@ class ResearcherAgent(ComplianceAwareMixin):
             )
             language_context = language.prompt_context() if language else ""
 
+            # A persisted agent can perform multiple independent missions. Give each
+            # execution the original search owner's fresh session, never clear a shared cache.
+            from backend.agents.tools.search_memory import SearchMemoryTool
+
+            search_tool = (
+                self.web_search.new_session()
+                if isinstance(self.web_search, SearchMemoryTool)
+                else self.web_search
+            )
             # Step 1: Conduct initial web search (with compliance)
             search_results = await self._execute_tool_with_compliance(
                 tool_name="web_search",
-                tool_instance=self.web_search,
+                tool_instance=search_tool,
                 parameters={
                     "query": query,
                     "max_results": 10 if depth == "deep" else 5,
@@ -405,7 +414,7 @@ class DeveloperAgent(ComplianceAwareMixin):
             )
 
             if task_type == "generate":
-                return await self._generate_code(specification)
+                return await self._generate_code(specification,candidate_only=task.get("candidate_only") is True)
             elif task_type == "debug":
                 return await self._debug_code(task.get("code", ""), task.get("error", ""))
             elif task_type == "review":
@@ -420,7 +429,7 @@ class DeveloperAgent(ComplianceAwareMixin):
             self.metrics.record_agent_error(agent_type="developer", error_type=type(e).__name__)
             return {"success": False, "error": str(e)}
 
-    async def _generate_code(self, specification: str) -> Dict[str, Any]:
+    async def _generate_code(self, specification: str, *, candidate_only=False) -> Dict[str, Any]:
         """Generate code based on specification."""
         from backend.agents.governance import assemble_prompt
 
@@ -456,6 +465,10 @@ Provide complete, runnable code with comments."""
         response = await self.llm.ainvoke(messages)
         generated_code = response.content
 
+        if candidate_only:
+            # Trusted native typed work verifies the returned source separately.
+            # Untrusted generated code is never run on the application host.
+            return {"success":True,"code":generated_code,"test_result":None}
         # Test the generated code (with compliance)
         test_result = await self._execute_tool_with_compliance(
             tool_name="python_executor",

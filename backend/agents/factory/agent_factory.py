@@ -98,7 +98,7 @@ class AgentFactory:
 
             # Governance hook: Register agent in governance system
             try:
-                asyncio.create_task(
+                agent.governance_registration = asyncio.create_task(
                     governance_hooks.on_agent_created(
                         agent_id=agent_id,
                         agent_type=agent_type_lower,

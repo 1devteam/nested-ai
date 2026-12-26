@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 import logging
@@ -24,6 +24,11 @@ from backend.ile_engine.resources import seed_snapshot, snapshot_for
 from backend.ile_engine.sql_store import SQLAlchemyObservationStore
 
 logger = logging.getLogger(__name__)
+
+# Actual research effect is strictly read-only, more restrictive than any
+# accepted contact sub-prohibition. Source restrictions stay in the directive.
+CONTACT_RESTRICTIONS=frozenset(("no_contact","no_call","no_email","no_message"))
+READ_ONLY_RESTRICTIONS=CONTACT_RESTRICTIONS | {"no_record_write"}
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,9 @@ class WorkLanguage:
     findings: Findings | None = None
     gap_hashes: tuple[str, ...] = ()
     generation_binding: str | None = None
+    research_scope: tuple[str, str, int] | None = None
+    research_objectives: tuple[tuple[str, str, int, str], ...] = ()
+    candidate_assessment: dict | None = None
 
     def prompt_context(self) -> str:
         """Supplement the unchanged host input only when ILE resolved its scope."""
@@ -148,6 +156,38 @@ def interpret_for_work(
         meaning = evidence["meaning"]
         directive = engine.produce(meaning, consumer)
         findings = render_findings_v2(engine, meaning, records) if records is not None else None
+        # Expose the already resolved meaning to bounded artifact consumers.
+        # No second parser; unsupported constraints cannot be discarded.
+        objectives = []
+        if (
+            consumer in ("scale02_ingress", "scale02_workforce", "economic_strategy", "scale_work")
+            and directive
+            and not meaning.issues
+            and set(meaning.global_restrictions) <= READ_ONLY_RESTRICTIONS
+            and set(meaning.global_restrictions) & CONTACT_RESTRICTIONS
+        ):
+            for obj in meaning.objectives:
+                if not (
+                    obj.relation == "in"
+                    and not obj.tentative
+                    and not obj.exclusions
+                    and not obj.exclusion_residuals
+                    and obj.concept
+                    and obj.location
+                    and type(obj.quantity) is int
+                    and obj.quantity > 0
+                    and set(obj.restrictions) <= READ_ONLY_RESTRICTIONS
+                    and set(meaning.global_restrictions) <= set(obj.restrictions)
+                ):
+                    objectives = []
+                    break
+                category = engine.use("lexicon", obj.concept, "produce", consumer)
+                text = engine.produce(replace(meaning, objectives=(obj,)), consumer)
+                if not text:
+                    objectives = []
+                    break
+                objectives.append((category, obj.location, obj.quantity, text))
+        scope = objectives[0][:3] if len(objectives) == 1 else None
         counts = Counter(
             (row["mechanism"], row["direction"], row["status"]) for row in engine.trace
         )
@@ -171,6 +211,8 @@ def interpret_for_work(
                 )
             ),
             generation_binding,
+            scope,
+            tuple(objectives),
         )
     finally:
         if support is not None:
@@ -211,9 +253,11 @@ async def prepare_work_language(
         from backend.database.session import AsyncSessionLocal
 
         runtime = AsyncILELearningRuntime(SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id))
-        await runtime.observe(
-            language.observation_frame(consumer, operation_id, related_operations)
-        )
+        committed=await runtime.observe(language.observation_frame(consumer, operation_id, related_operations))
+        if language.generation_binding and language.gap_hashes and language.directive is None:
+            from backend.ile_engine.acquisition import assess_observed_gap
+            assessment=await assess_observed_gap(tenant_id,operation_id,source,language,runtime,committed)
+            if assessment:language=replace(language,candidate_assessment=assessment)
     except Exception as exc:
         # An unavailable/full ledger must not change host authorization or results.
         # Do not include SQL parameters or user input in operational logging.

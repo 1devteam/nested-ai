@@ -153,6 +153,8 @@ class ReasoningWorkflow:
             if line.strip() and any(char.isdigit() for char in line[:3])
         ]
 
+        if not plan_steps:
+            raise ValueError("Reasoning planner produced no executable numbered steps")
         return {
             "messages": [response],
             "plan": plan_steps,
@@ -173,7 +175,7 @@ class ReasoningWorkflow:
         plan = state["plan"]
 
         if current_step >= len(plan):
-            return {"error": "No more steps to execute"}
+            raise ValueError("Reasoning plan has no executable current step")
 
         step_description = plan[current_step]
         step_context = ""

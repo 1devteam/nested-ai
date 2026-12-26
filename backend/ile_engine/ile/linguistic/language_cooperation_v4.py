@@ -49,6 +49,9 @@ class CooperationV4(CooperationV3):
         super().__init__()
         self.geography = PolarityGeography()
 
+    def clause_units(self,source: str):
+        return re.split(r"[.;]+", source.casefold().strip())
+
     def interpret(self, source: str) -> ScopedUnderstandingV3:
         """Preserve understood portions and block complete directives on residuals."""
         if not isinstance(source, str) or len(source) > 500:
@@ -127,7 +130,7 @@ class CooperationV4(CooperationV3):
             )
             current.append(len(objectives) - 1)
 
-        for clause in re.split(r"[.;]+", source.casefold().strip()):
+        for clause in self.clause_units(source):
             clause = clause.strip()
             if not clause:
                 continue

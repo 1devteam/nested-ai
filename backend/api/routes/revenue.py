@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from backend.core.execution.profile import require_runtime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -28,22 +29,8 @@ router = APIRouter(prefix="/api/v1/revenue", tags=["revenue"])
 # ============================================================================
 
 
-def _get_revenue_agent():
-    try:
-        from backend.main import get_revenue_agent
-
-        return get_revenue_agent()
-    except Exception:
-        return None
 
 
-def _get_event_store():
-    try:
-        from backend.main import get_event_store
-
-        return get_event_store()
-    except Exception:
-        return None
 
 
 # ============================================================================
@@ -146,6 +133,17 @@ class RunDealSagaRequest(BaseModel):
     value_proposition: str
     ideal_customer_profile: str
     send_outreach: bool = False
+    fixture_offer_id: Optional[str] = None
+    workforce_id: Optional[str] = None
+    goal: Optional[str] = None
+
+
+class ContractReconcileRequest(BaseModel):
+    payment_receipt_id: Optional[str] = None
+
+
+class OfferCompareRequest(BaseModel):
+    offer_ids: List[str] = Field(...,min_length=1,max_length=50)
 
 
 class RevenueDashboard(BaseModel):
@@ -159,6 +157,10 @@ class RevenueDashboard(BaseModel):
     conversion_rate: float
     avg_deal_value: float
     top_industries: List[Dict[str, Any]]
+    mode: str = "paper"
+    real_revenue_verified: bool = False
+    paper: Optional[Dict[str, Any]] = None
+    enterprise: Optional[Dict[str, Any]] = None
 
 
 # ============================================================================
@@ -349,46 +351,8 @@ async def qualify_lead(
     Run the RevenueAgent qualification workflow on a lead.
     Updates the lead's qualification_score, notes, and estimated_value.
     """
-    tenant_id = current_user.get("tenant_id", "default")
-    lead = db.query(Lead).filter(Lead.id == lead_id, Lead.tenant_id == tenant_id).first()
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-
-    revenue_agent = _get_revenue_agent()
-    if not revenue_agent:
-        raise HTTPException(
-            status_code=503,
-            detail="RevenueAgent not available",
-        )
-
-    try:
-        from backend.orchestration.revenue_agent import LeadRecord
-
-        lead_record = LeadRecord(
-            id=lead.id,
-            company_name=lead.company_name,
-            tenant_id=lead.tenant_id,
-            industry=lead.industry,
-            company_size=lead.company_size,
-            research_data=lead.research_data or {},
-        )
-        score, notes, contact_title, est_value, prob = await revenue_agent._qualify_lead(
-            lead=lead_record,
-            value_proposition=payload.value_proposition,
-            ideal_customer_profile=payload.ideal_customer_profile,
-            user_id=current_user["user_id"],
-        )
-        lead.qualification_score = score
-        lead.qualification_notes = notes
-        lead.estimated_value = est_value
-        lead.status = "qualified" if score >= 0.6 else "disqualified"
-        lead.updated_at = datetime.utcnow()
-        db.commit()
-        db.refresh(lead)
-        return _lead_to_response(lead)
-    except Exception as exc:
-        logger.error(f"Lead qualification failed: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
+    require_runtime()
+    raise HTTPException(422,"Lead qualification requires a supported canonical work contract; no legacy execution")
 
 
 # ============================================================================
@@ -490,74 +454,21 @@ async def run_deal_saga(
     This dispatches the 7-step saga asynchronously:
     qualify → opportunity → proposal → outreach → response → close → revenue
     """
-    tenant_id = current_user.get("tenant_id", "default")
+    from backend.core.execution.profile import current
 
-    lead = db.query(Lead).filter(Lead.id == payload.lead_id, Lead.tenant_id == tenant_id).first()
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-
-    revenue_agent = _get_revenue_agent()
-    event_store = _get_event_store()
-
-    if not revenue_agent or not event_store:
-        raise HTTPException(
-            status_code=503,
-            detail="RevenueAgent or EventStore not available",
-        )
-
-    try:
-        from backend.core.saga.saga_orchestrator import DealClosingSaga, SagaOrchestrator
-
-        orchestrator = SagaOrchestrator(event_store=event_store)
-        saga = DealClosingSaga(
-            orchestrator=orchestrator,
-            revenue_agent=revenue_agent,
-            event_store=event_store,
-        )
-
-        lead_data = {
-            "company_name": lead.company_name,
-            "industry": lead.industry,
-            "company_size": lead.company_size,
-            "research_data": lead.research_data or {},
-            "contact_email": lead.contact_email,
-            "contact_linkedin": lead.contact_linkedin,
-        }
-
-        result = await saga.execute(
-            lead_id=lead.id,
-            tenant_id=tenant_id,
-            agent_id=payload.agent_id,
-            value_proposition=payload.value_proposition,
-            ideal_customer_profile=payload.ideal_customer_profile,
-            lead_data=lead_data,
-            send_outreach=payload.send_outreach,
-            user_id=current_user["user_id"],
-        )
-
-        # Persist deal to DB if saga succeeded
-        if result.get("success") and result.get("deal_id"):
-            deal = Deal(
-                id=result["deal_id"],
-                opportunity_id=result.get("opportunity_id", ""),
-                lead_id=lead.id,
-                value=result.get("revenue", 0.0),
-                currency="USD",
-                payment_status="pending",
-                tenant_id=tenant_id,
-                created_at=datetime.utcnow(),
-            )
-            db.add(deal)
-            # Update lead status
-            lead.status = "closed_won"
-            lead.updated_at = datetime.utcnow()
-            db.commit()
-
-        return result
-
-    except Exception as exc:
-        logger.error(f"DealClosingSaga failed: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc))
+    require_runtime()
+    if not all((payload.fixture_offer_id,payload.workforce_id,payload.goal)) or payload.send_outreach:
+        raise HTTPException(422,"Deal saga requires independently verified report offer; no outreach")
+    from backend.database.models import Workforce
+    from backend.core.execution.commercial_application import CommercialApplication
+    tenant=current_user["tenant_id"]
+    lead=db.query(Lead).filter(Lead.id==payload.lead_id,Lead.tenant_id==tenant,
+                                Lead.created_by==current_user["user_id"]).first()
+    wf=db.query(Workforce).filter(Workforce.id==payload.workforce_id,Workforce.tenant_id==tenant,
+                                 Workforce.is_active.is_(True)).first()
+    if not lead or not wf or not current().agent_lookup(tenant,payload.agent_id):
+        raise HTTPException(404,"Customer, workforce or agent not found")
+    return await CommercialApplication(current()).admit(current_user,wf,lead,payload.goal,payload.fixture_offer_id)
 
 
 # ============================================================================
@@ -573,7 +484,11 @@ async def get_revenue_dashboard(
     """
     Revenue dashboard — aggregated metrics for the current tenant.
     """
-    tenant_id = current_user.get("tenant_id", "default")
+    from backend.core.execution.commercial_application import CommercialApplication
+    rt=require_runtime()
+    tenant_id=current_user["tenant_id"]
+    enterprise=CommercialApplication(rt).enterprise_view(current_user)
+    paper=enterprise["paper"]
 
     total_leads = db.query(Lead).filter(Lead.tenant_id == tenant_id).count()
     qualified_leads = (
@@ -595,9 +510,10 @@ async def get_revenue_dashboard(
         )
         .count()
     )
-    deals = db.query(Deal).filter(Deal.tenant_id == tenant_id).all()
-    deals_closed = len(deals)
-    total_revenue = sum(d.value for d in deals if d.payment_status == "paid")
+    # Old CRM Deal records are historical claims, not actual payment evidence.
+    # Selected runtime has a paper book only: never report them as collected cash.
+    deals_closed=0
+    total_revenue=0.0
 
     # Pipeline value = sum of estimated values of open opportunities
     open_opp_records = (
@@ -609,7 +525,7 @@ async def get_revenue_dashboard(
         .all()
     )
     pipeline_value = sum(
-        (o.estimated_value or 0.0) * (o.probability or 1.0) for o in open_opp_records
+        float(o.estimated_value or 0.0) * (float(o.probability) if o.probability is not None else 0.0) for o in open_opp_records
     )
 
     conversion_rate = deals_closed / total_leads if total_leads > 0 else 0.0
@@ -639,4 +555,64 @@ async def get_revenue_dashboard(
         conversion_rate=round(conversion_rate, 4),
         avg_deal_value=round(avg_deal_value, 2),
         top_industries=top_industries,
+        mode="paper",real_revenue_verified=False,paper=paper,
+        enterprise=enterprise,
     )
+
+
+@router.get("/contracts/{contract}")
+async def get_report_contract(contract: str,current_user=Depends(get_current_user)):
+    from backend.core.execution.profile import current
+    from backend.core.execution.commercial_application import CommercialApplication
+    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
+    return CommercialApplication(current()).view(current_user,contract)
+
+
+@router.post("/contracts/{contract}/reconcile")
+async def reconcile_report_contract(contract: str,payload: ContractReconcileRequest,current_user=Depends(get_current_user)):
+    from backend.core.execution.profile import current
+    from backend.core.execution.commercial_application import CommercialApplication
+    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
+    return await CommercialApplication(current()).reconcile(current_user,contract,payload.payment_receipt_id)
+
+
+@router.get("/paper-dashboard")
+async def paper_dashboard(current_user=Depends(get_current_user)):
+    from backend.core.execution.profile import current
+    from backend.core.execution.commercial_application import CommercialApplication
+    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
+    return CommercialApplication(current()).dashboard(current_user)
+
+
+@router.post("/offers/compare")
+async def compare_report_offers(payload:OfferCompareRequest,current_user=Depends(get_current_user)):
+    from backend.core.execution.profile import current
+    from backend.core.execution.commercial_application import CommercialApplication
+    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
+    return await CommercialApplication(current()).compare(current_user,payload.offer_ids)
+
+
+class DraftCommercialOfferRequest(BaseModel):
+    demand_id: str
+    price_cents: int
+    agent_id: str
+
+class SubmitCommercialQuoteRequest(BaseModel):
+    draft_digest: str
+    fixture_only: bool = False
+
+@router.post("/quotes",status_code=status.HTTP_202_ACCEPTED)
+async def draft_commercial_offer(payload:DraftCommercialOfferRequest,current_user=Depends(get_current_user)):
+    from backend.core.execution.commercial_application import CommercialApplication
+    from backend.core.execution.profile import token
+    return CommercialApplication(require_runtime()).create_quote(current_user,token(),payload.demand_id,payload.price_cents,payload.agent_id)
+
+@router.get("/quotes/{quote_id}")
+async def get_commercial_quote(quote_id:str,current_user=Depends(get_current_user)):
+    from backend.core.execution.commercial_application import CommercialApplication
+    return CommercialApplication(require_runtime()).quote_view(current_user,quote_id)
+
+@router.post("/quotes/{quote_id}/submit",status_code=status.HTTP_202_ACCEPTED)
+async def submit_commercial_quote(quote_id:str,payload:SubmitCommercialQuoteRequest,current_user=Depends(get_current_user)):
+    from backend.core.execution.commercial_application import CommercialApplication
+    return CommercialApplication(require_runtime()).submit_quote(current_user,quote_id,payload.draft_digest,payload.fixture_only)

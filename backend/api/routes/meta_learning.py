@@ -3,10 +3,15 @@ Meta-Learning API Routes
 Endpoints for agent learning, performance analytics, and optimization
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from typing import Optional
 from datetime import timedelta
 
+from backend.api.routes.auth import get_current_user
+from backend.database.session import get_db
+from sqlalchemy.orm import Session
+from backend.api.routes import performance
+from backend.core.execution.profile import require_runtime
 from backend.meta_learning import get_tracker, get_engine, MissionOutcome, OutcomeType
 from backend.integrations.observability.prometheus_metrics import get_metrics
 
@@ -19,64 +24,15 @@ metrics = get_metrics()
 
 
 @router.get("/performance/{agent_id}")
-async def get_agent_performance(agent_id: str):
-    """
-    Get performance metrics for a specific agent
-
-    Returns aggregated statistics including:
-    - Success rate
-    - Average cost and duration
-    - Quality scores
-    - Complexity breakdown
-    - Recent trends
-    """
-    perf = tracker.get_agent_performance(agent_id)
-
-    if not perf:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Agent {agent_id} not found or has no performance data",
-        )
-
-    return {
-        "agent_id": perf.agent_id,
-        "total_missions": perf.total_missions,
-        "successful_missions": perf.successful_missions,
-        "failed_missions": perf.failed_missions,
-        "success_rate": round(perf.success_rate, 3),
-        "total_cost": round(perf.total_cost, 2),
-        "total_duration": round(perf.total_duration, 2),
-        "avg_cost_per_mission": round(perf.avg_cost_per_mission, 2),
-        "avg_duration_per_mission": round(perf.avg_duration_per_mission, 2),
-        "average_quality": round(perf.average_quality, 3),
-        "complexity_breakdown": perf.complexity_breakdown,
-        "model_preferences": perf.model_preferences,
-        "recent_trend": perf.recent_trend,
-        "last_updated": perf.last_updated.isoformat(),
-    }
+async def get_agent_performance(agent_id:str,user:dict=Depends(get_current_user),db:Session=Depends(get_db)):
+    result=await performance.get_agent_performance(agent_id,user,db)
+    return result.model_dump()
 
 
 @router.get("/performance")
-async def get_all_agent_performance():
-    """
-    Get performance metrics for all agents
-
-    Returns a dictionary of agent_id -> performance metrics
-    """
-    all_perf = tracker.get_all_agent_performance()
-
-    return {
-        "total_agents": len(all_perf),
-        "agents": {
-            agent_id: {
-                "total_missions": perf.total_missions,
-                "success_rate": round(perf.success_rate, 3),
-                "avg_cost": round(perf.avg_cost_per_mission, 2),
-                "trend": perf.recent_trend,
-            }
-            for agent_id, perf in all_perf.items()
-        },
-    }
+async def get_all_agent_performance(user:dict=Depends(get_current_user),db:Session=Depends(get_db)):
+    rows=await performance.get_all_agent_performance(user,db)
+    return {"total_agents":len(rows),"agents":{r.agent_id:r.model_dump() for r in rows}}
 
 
 @router.get("/leaderboard")
@@ -185,33 +141,8 @@ async def get_recommendations(agent_id: str):
 
 @router.post("/optimize/{agent_id}")
 async def auto_optimize_agent(agent_id: str):
-    """
-    Automatically generate optimized configuration for an agent
-
-    Analyzes performance data and creates an optimized configuration
-    including:
-    - Preferred model
-    - Optimal complexity level
-    - Cost limits
-    - Quality thresholds
-    """
-    config = engine.auto_optimize(agent_id)
-
-    return {
-        "agent_id": config.agent_id,
-        "configuration": {
-            "preferred_model": config.preferred_model,
-            "optimal_complexity": config.optimal_complexity,
-            "max_cost_per_mission": (
-                round(config.max_cost_per_mission, 2) if config.max_cost_per_mission else None
-            ),
-            "target_duration": (
-                round(config.target_duration, 2) if config.target_duration else None
-            ),
-            "quality_threshold": round(config.quality_threshold, 3),
-        },
-        "last_optimized": (config.last_optimized.isoformat() if config.last_optimized else None),
-    }
+    require_runtime()
+    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
 
 
 @router.get("/configuration/{agent_id}")
@@ -333,68 +264,18 @@ async def get_meta_learning_stats():
 
 @router.post("/record-outcome")
 async def record_mission_outcome(outcome: dict):
-    """
-    Record a mission outcome for learning
-
-    This endpoint is typically called by the mission executor
-    after a mission completes.
-
-    Expected payload:
-    {
-        "mission_id": "string",
-        "agent_id": "string",
-        "tenant_id": "string",
-        "outcome": "success|failure|partial|error",
-        "duration_seconds": float,
-        "cost": float,
-        "complexity": "simple|moderate|complex|swarm",
-        "model_used": "string (optional)",
-        "tokens_used": int (optional),
-        "quality_score": float (optional),
-        "error_message": "string (optional)"
-    }
-    """
-    try:
-        from datetime import datetime
-
-        mission_outcome = MissionOutcome(
-            mission_id=outcome["mission_id"],
-            agent_id=outcome["agent_id"],
-            tenant_id=outcome["tenant_id"],
-            timestamp=datetime.utcnow(),
-            outcome=OutcomeType(outcome["outcome"]),
-            duration_seconds=outcome["duration_seconds"],
-            cost=outcome["cost"],
-            complexity=outcome["complexity"],
-            model_used=outcome.get("model_used"),
-            tokens_used=outcome.get("tokens_used", 0),
-            quality_score=outcome.get("quality_score", 0.0),
-            error_message=outcome.get("error_message"),
-            metadata=outcome.get("metadata", {}),
-        )
-
-        tracker.record_outcome(mission_outcome)
-
-        # Record in Prometheus metrics
-        get_metrics().record_mission_complete(
-            complexity=outcome["complexity"],
-            status=outcome["outcome"],
-            duration_seconds=outcome["duration_seconds"],
-        )
-
-        return {"status": "recorded", "mission_id": outcome["mission_id"]}
-
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid outcome data: {str(e)}")
+    require_runtime()
+    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
 
 
 @router.delete("/clear-data")
 async def clear_performance_data():
-    """
-    Clear all performance tracking data
+    require_runtime()
+    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
 
-    ⚠️ WARNING: This will delete all learning data!
-    Use only for testing or reset purposes.
-    """
-    tracker.clear_data()
-    return {"status": "cleared", "message": "All performance data has been cleared"}
+
+@router.get("/qualification")
+async def capability_qualification(capability:str=Query(min_length=1,max_length=128),
+                                   category:str=Query(min_length=1,max_length=128),user=Depends(get_current_user)):
+    rt=require_runtime()
+    return await rt.observer.qualification(user["tenant_id"],capability,category)

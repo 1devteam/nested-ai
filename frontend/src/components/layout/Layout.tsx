@@ -1,6 +1,8 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../services/store';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { auth } from '../../services/api';
 
 interface NavItem {
   label: string;
@@ -125,10 +127,20 @@ interface LayoutProps {
 export default function Layout({ children, title, subtitle, actions }: LayoutProps) {
   const { username, logout } = useAuthStore();
   const navigate = useNavigate();
+  const cache = useQueryClient();
+  const { data: runtime, isError: runtimeError } = useQuery({
+    queryKey: ['runtime-health'], refetchInterval: 30_000,
+    queryFn: async () => {
+      const response=await fetch('/health');
+      if (!response.ok) throw new Error('Runtime unavailable');
+      return response.json() as Promise<{status?:string;mode?:string}>;
+    },
+  });
+  const fixtureReady=!runtimeError&&runtime?.status==='ok'&&['fixture','paper'].includes(runtime?.mode||'');
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    try { await auth.logout(); } catch { /* Local logout still clears cached data if unreachable. */ }
+    finally { cache.clear(); logout(); navigate('/login'); }
   };
 
   return (
@@ -232,11 +244,11 @@ export default function Layout({ children, title, subtitle, actions }: LayoutPro
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: 11, fontWeight: 700, color: '#fff', flexShrink: 0,
             }}>
-              {(username || 'OB').slice(0, 2).toUpperCase()}
+              {(username || 'AC').slice(0, 2).toUpperCase()}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{username || 'Obex Blackvault'}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-2)' }}>Owner · Admin</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{username || 'Account'}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-2)' }}>Signed-in account</div>
             </div>
           </div>
         </div>
@@ -267,8 +279,8 @@ export default function Layout({ children, title, subtitle, actions }: LayoutPro
                 borderRadius: 'var(--radius)',
                 fontSize: 12, color: 'var(--text-2)',
               }}>
-                <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)' }} />
-                production
+                <div style={{ width: 6, height: 6, borderRadius: '50%', background: fixtureReady ? 'var(--success)' : 'var(--text-2)' }} />
+                {fixtureReady ? (runtime?.mode==='paper'?'Configured paper runtime':'Fixture runtime') : 'Runtime not verified'}
               </div>
               {actions}
             </div>

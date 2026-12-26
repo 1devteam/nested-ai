@@ -26,7 +26,7 @@ class LLMService:
     - Provide fallback mechanisms
     """
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, paper_model=None, paper_url=None, paper_disabled=False):
         """
         Initialize LLM Service
 
@@ -34,8 +34,45 @@ class LLMService:
             settings: Application settings with LLM configuration
         """
         self.settings = settings
+        self.paper_disabled=paper_disabled
+        if paper_disabled and (paper_model or paper_url):raise ValueError("Conflicting paper model configuration")
+        self.paper_model=paper_model
+        self.paper_url=paper_url
+        if paper_model is not None:
+            from backend.core.execution.paper_gateway import loopback_origin
+            self.paper_url=loopback_origin(paper_url)
+            import httpx
+            self._paper_client=httpx.Client(timeout=2.0,trust_env=False,follow_redirects=False)
         self._llm_cache: Dict[str, BaseChatModel] = {}
         logger.info("LLM Service initialized")
+
+    def _paper_llm(self,tenant_id):
+        key=f"{tenant_id}:paper:{self.paper_model}"
+        if key not in self._llm_cache:
+            self._llm_cache[key]=LLMFactory.create_llm(
+                provider="ollama",model=self.paper_model,base_url=self.paper_url,
+                temperature=0.0,max_tokens=2048,
+                client_kwargs={"trust_env":False,"timeout":10.0,"follow_redirects":False})
+        return self._llm_cache[key]
+
+    def paper_ready(self):
+        if self.paper_disabled:return False
+        if self.paper_model is None:return True
+        import httpx
+        try:
+            with self._paper_client.stream("GET",self.paper_url+"/api/tags") as response:
+                response.raise_for_status()
+                data=bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data)>65536:return False
+            import json
+            models=json.loads(data)["models"]
+            return any(isinstance(m,dict) and m.get("name")==self.paper_model for m in models)
+        except (httpx.HTTPError,ValueError,KeyError,TypeError):return False
+
+    def close_paper(self):
+        if self.paper_model is not None:self._paper_client.close()
 
     def get_llm(self, agent_type: str, tenant_id: str) -> BaseChatModel:
         """
@@ -51,6 +88,8 @@ class LLMService:
         Raises:
             ValueError: If agent_type is invalid or provider not configured
         """
+        if self.paper_disabled:raise ValueError("Paper model explicitly disabled")
+        if self.paper_model is not None:return self._paper_llm(tenant_id)
         # Normalize agent type
         agent_type = agent_type.lower()
 
@@ -150,6 +189,10 @@ class LLMService:
         Raises:
             ValueError: If model not supported or provider not configured
         """
+        if self.paper_disabled:raise ValueError("Paper model explicitly disabled")
+        if self.paper_model is not None:
+            if model_name!=self.paper_model:raise ValueError("Model outside configured paper scope")
+            return self._paper_llm(tenant_id)
         # Determine provider from model name
         provider = self._infer_provider(model_name)
         api_key = self._get_api_key(provider)

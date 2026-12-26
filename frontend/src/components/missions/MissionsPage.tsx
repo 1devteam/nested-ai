@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../layout/Layout';
 import { Card, CardTitle, Badge, Btn, Table, Tr, Td, Spinner, EmptyState, Textarea, Input } from '../layout/UI';
-import { missions } from '../../services/api';
+import { missions, agents } from '../../services/api';
 import type { Mission } from '../../types';
 
 function statusVariant(status: string) {
@@ -26,7 +26,8 @@ function timeAgo(iso: string) {
 
 function NewMissionModal({ onClose }: { onClose: () => void }) {
   const [goal, setGoal] = useState('');
-  const [budget, setBudget] = useState('');
+  const [agentId, setAgentId] = useState('');
+  const {data:availableAgents} = useQuery({queryKey:['mission-agents'],queryFn:()=>agents.list()});
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -34,8 +35,7 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
   const { mutate, isPending } = useMutation({
     mutationFn: () => missions.create({
       goal,
-      tenant_id: 'default',
-      budget_limit: budget ? parseInt(budget) : undefined,
+      agent_id: agentId,
     }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['missions'] });
@@ -69,13 +69,10 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
           rows={5}
         />
 
-        <Input
-          label="Budget Limit (credits, optional)"
-          value={budget}
-          onChange={setBudget}
-          placeholder="e.g. 500"
-          type="number"
-        />
+        <label>Agent <select value={agentId} onChange={e=>setAgentId(e.target.value)}>
+          <option value="">Select an authorized agent</option>
+          {availableAgents?.map(a=><option key={a.agent_id} value={a.agent_id}>{a.name}</option>)}
+        </select></label>
 
         {error && (
           <div style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 12 }}>{error}</div>
@@ -85,7 +82,7 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
           <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
           <Btn
             variant="primary"
-            onClick={() => { if (goal.trim()) mutate(); else setError('Mission goal is required.'); }}
+            onClick={() => { if (goal.trim() && agentId) mutate(); else setError('Mission goal and agent are required.'); }}
             disabled={isPending}
           >
             {isPending ? 'Launching…' : 'Launch Mission'}
@@ -162,9 +159,9 @@ export default function MissionsPage() {
             }
           />
         ) : (
-          <Table headers={['Mission', 'Agent', 'Status', 'Progress', 'Credits', 'Duration', 'Created', '']}>
+          <Table headers={['Mission', 'Agent', 'Status', 'Progress', 'Cost', 'Duration', 'Created', '']}>
             {missionList.map((m) => {
-              const progress = m.progress_percentage ?? (m.status === 'completed' ? 100 : m.status === 'failed' ? 0 : 50);
+              const progress = m.progress_percentage ?? (m.status === 'completed' ? 100 : 0);
               const progressColor = m.status === 'completed' ? 'success' : m.status === 'failed' ? 'danger' : 'accent';
               const duration = m.started_at && m.completed_at
                 ? `${Math.round((new Date(m.completed_at).getTime() - new Date(m.started_at).getTime()) / 1000)}s`
@@ -177,7 +174,7 @@ export default function MissionsPage() {
                       {m.goal.slice(0, 60)}{m.goal.length > 60 ? '…' : ''}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-3)', fontFamily: 'JetBrains Mono, monospace', marginTop: 2 }}>
-                      {m.mission_id.slice(0, 20)}…
+                      {m.mission_id.slice(0, 20)}…{m.execution === 'ile_read_only' ? ' · ILE native' : ''}
                     </div>
                   </Td>
                   <Td>{m.agent_name || m.agent_id || '—'}</Td>
@@ -191,10 +188,10 @@ export default function MissionsPage() {
                           borderRadius: 2, transition: 'width 0.5s',
                         }} />
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 3 }}>{progress}%</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 3 }}>{m.progress_percentage === undefined && m.status !== 'completed' ? 'Not reported' : progress+'%'}</div>
                     </div>
                   </Td>
-                  <Td mono>{m.credits_used ?? 0}</Td>
+                  <Td mono>{m.paper_cost_cents !== undefined ? '$'+(m.paper_cost_cents/100).toFixed(2)+' paper' : (m.credits_used ?? 0)+' credits'}</Td>
                   <Td>{duration}</Td>
                   <Td>{m.created_at ? timeAgo(m.created_at) : '—'}</Td>
                   <Td>

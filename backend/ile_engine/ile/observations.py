@@ -163,7 +163,10 @@ class ObservationLedger:
         data = json.loads(raw)
         if type(data) is not dict or set(data) != {"observations", "withdrawn"}:
             raise ValueError("invalid ledger schema")
-        ledger = cls()
+        if (not isinstance(data["observations"],list) or len(data["observations"])>4096
+            or not isinstance(data["withdrawn"],list)):
+            raise ValueError("invalid ledger bounds")
+        rows=[];known=set()
         for item in data["observations"]:
             if type(item) is not dict or set(item) != {
                 "identity",
@@ -183,9 +186,17 @@ class ObservationLedger:
                 raise ValueError("invalid observation schema")
             for name in ("context", "dependencies", "contradictions"):
                 item[name] = tuple(item[name])
-            ledger = ledger.append(Observation(**item))
+            row=Observation(**item)
+            if (row.identity in known or not set(row.dependencies+row.contradictions)<=known
+                or len(row.encode())>16_384):
+                raise ValueError("invalid ledger observation")
+            rows.append(row);known.add(row.identity)
+        withdrawn=[];seen=set()
         for identity in data["withdrawn"]:
-            ledger = ledger.withdraw(identity)
+            if not isinstance(identity,str) or identity not in known or identity in seen:
+                raise ValueError("invalid ledger withdrawal")
+            withdrawn.append(identity);seen.add(identity)
+        ledger=cls(tuple(rows),tuple(withdrawn))
         if ledger.encode() != raw:
             raise ValueError("noncanonical observation ledger")
         return ledger

@@ -1,5 +1,8 @@
 # Missions in OmniPath
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 Missions are the fundamental unit of work in OmniPath. A mission represents a high-level objective that you assign to an agent to complete. This guide explains how to create, manage, and monitor missions.
 
 ## What is a Mission?

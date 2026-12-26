@@ -20,9 +20,12 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from backend.core.execution.profile import require_runtime
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from backend.core.execution.profile import current, token
+from backend.api.routes.auth import get_current_user
 from backend.core.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -67,6 +70,8 @@ class CreateCampaignRequest(BaseModel):
         default=False,
         description="Automatically schedule subsequent posts",
     )
+    report_run_id: Optional[str] = None
+    content_mode: Optional[str] = Field(None,pattern="^aggregate_summary$")
 
 
 class CampaignResponse(BaseModel):
@@ -83,6 +88,16 @@ class CampaignResponse(BaseModel):
     status: str
     created_at: str
     last_post_at: Optional[str] = None
+    fixture_posts_published: Optional[int] = None
+    draft: Optional[Dict[str,Any]] = None
+    fixture_publication: Optional[Dict[str,Any]] = None
+    fixture_removed: Optional[bool] = None
+    publication_command: Optional[str] = None
+
+
+class CampaignRunRequest(BaseModel):
+    approved_draft_digest: Optional[str] = None
+    fixture_only: bool = False
 
 
 class RunCampaignResponse(BaseModel):
@@ -94,6 +109,7 @@ class RunCampaignResponse(BaseModel):
     simulated: bool
     post_id: Optional[str] = None
     message: str
+    publication_command: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -101,26 +117,12 @@ class RunCampaignResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _get_current_user_id(request: Request) -> str:
-    """Extract user_id from the JWT token stored on request.state."""
-    user = getattr(request.state, "user", None)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-        )
-    return str(user.get("sub") or user.get("user_id") or user.get("id", ""))
+def _get_current_user_id(user: dict = Depends(get_current_user)) -> str:
+    return user["user_id"]
 
 
-def _get_tenant_id(request: Request) -> str:
-    """Extract tenant_id from the JWT token stored on request.state."""
-    user = getattr(request.state, "user", None)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-        )
-    return str(user.get("tenant_id", "default"))
+def _get_tenant_id(user: dict = Depends(get_current_user)) -> str:
+    return user["tenant_id"]
 
 
 def _get_saga_orchestrator(request: Request) -> Any:
@@ -134,15 +136,6 @@ def _get_saga_orchestrator(request: Request) -> Any:
     return orchestrator
 
 
-def _get_mission_executor(request: Request) -> Any:
-    """Get the MissionExecutor from app.state."""
-    executor = getattr(request.app.state, "mission_executor", None)
-    if executor is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="MissionExecutor not available",
-        )
-    return executor
 
 
 def _get_tool_bridge(request: Request) -> Any:
@@ -152,15 +145,6 @@ def _get_tool_bridge(request: Request) -> Any:
     return get_mcp_tool_bridge()
 
 
-def _get_event_store(request: Request) -> Any:
-    """Get the EventStore from app.state."""
-    event_store = getattr(request.app.state, "event_store", None)
-    if event_store is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="EventStore not available",
-        )
-    return event_store
 
 
 # ---------------------------------------------------------------------------
@@ -192,62 +176,21 @@ async def create_campaign(
     is queued for execution. Subsequent posts are scheduled automatically
     if ``auto_schedule`` is True.
     """
-    campaign_id = f"campaign_{uuid.uuid4().hex[:12]}"
-    now = datetime.utcnow().isoformat()
-
-    campaign = {
-        "id": campaign_id,
-        "name": body.name,
-        "platform": body.platform,
-        "brief": body.brief,
-        "agent_id": body.agent_id,
-        "tenant_id": tenant_id,
-        "user_id": user_id,
-        "total_posts": body.total_posts,
-        "posts_published": 0,
-        "post_interval_hours": body.post_interval_hours,
-        "auto_schedule": body.auto_schedule,
-        "status": "active",
-        "created_at": now,
-        "last_post_at": None,
-    }
-
-    _campaigns[campaign_id] = campaign
-
-    # Record campaign creation in EventStore
-    event_store = _get_event_store(request)
-    await event_store.append_event(
-        aggregate_id=campaign_id,
-        event_type="campaign.created",
-        payload={
-            "campaign_id": campaign_id,
-            "name": body.name,
-            "platform": body.platform,
-            "agent_id": body.agent_id,
-            "total_posts": body.total_posts,
-        },
-        tenant_id=tenant_id,
-        user_id=user_id,
-    )
-
-    logger.info(f"Campaign created: {campaign_id} ({body.platform}, {body.total_posts} posts)")
-
-    return CampaignResponse(
-        **{k: v for k, v in campaign.items() if k in CampaignResponse.model_fields}
-    )
+    require_runtime()
+    from backend.core.execution.campaign_application import CampaignApplication
+    return CampaignResponse(**await CampaignApplication(current()).create({"tenant_id":tenant_id,"user_id":user_id},token(),body))
 
 
 @router.get("", response_model=List[CampaignResponse])
 async def list_campaigns(
     request: Request,
     tenant_id: str = Depends(_get_tenant_id),
+    user_id: str = Depends(_get_current_user_id),
 ) -> List[CampaignResponse]:
     """List all campaigns for the current tenant."""
-    tenant_campaigns = [c for c in _campaigns.values() if c.get("tenant_id") == tenant_id]
-    return [
-        CampaignResponse(**{k: v for k, v in c.items() if k in CampaignResponse.model_fields})
-        for c in tenant_campaigns
-    ]
+    require_runtime()
+    from backend.core.execution.campaign_application import CampaignApplication
+    return [CampaignResponse(**r) for r in CampaignApplication(current()).list({"tenant_id":tenant_id,"user_id":user_id})]
 
 
 @router.get("/{campaign_id}", response_model=CampaignResponse)
@@ -255,17 +198,12 @@ async def get_campaign(
     campaign_id: str,
     request: Request,
     tenant_id: str = Depends(_get_tenant_id),
+    user_id: str = Depends(_get_current_user_id),
 ) -> CampaignResponse:
     """Get campaign details by ID."""
-    campaign = _campaigns.get(campaign_id)
-    if not campaign or campaign.get("tenant_id") != tenant_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Campaign {campaign_id} not found",
-        )
-    return CampaignResponse(
-        **{k: v for k, v in campaign.items() if k in CampaignResponse.model_fields}
-    )
+    require_runtime()
+    from backend.core.execution.campaign_application import CampaignApplication
+    return CampaignResponse(**CampaignApplication(current()).view({"tenant_id":tenant_id,"user_id":user_id},campaign_id))
 
 
 @router.post("/{campaign_id}/run", response_model=RunCampaignResponse)
@@ -274,6 +212,7 @@ async def run_campaign_post(
     request: Request,
     user_id: str = Depends(_get_current_user_id),
     tenant_id: str = Depends(_get_tenant_id),
+    body: Optional[CampaignRunRequest] = None,
 ) -> RunCampaignResponse:
     """
     Trigger the next post in a campaign via the SocialMediaPostingSaga.
@@ -281,62 +220,22 @@ async def run_campaign_post(
     This endpoint executes one post synchronously and returns the result.
     For scheduled campaigns, the SchedulerService calls this internally.
     """
-    from backend.core.saga.saga_orchestrator import SocialMediaPostingSaga
+    require_runtime()
+    if body is None:raise HTTPException(422,"Explicit fixture-only approval required")
+    from backend.core.execution.campaign_application import CampaignApplication
+    return RunCampaignResponse(**await CampaignApplication(current()).publish({"tenant_id":tenant_id,"user_id":user_id},
+                campaign_id,body.approved_draft_digest,body.fixture_only))
 
-    campaign = _campaigns.get(campaign_id)
-    if not campaign or campaign.get("tenant_id") != tenant_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Campaign {campaign_id} not found",
-        )
 
-    if campaign["posts_published"] >= campaign["total_posts"]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Campaign {campaign_id} is already complete "
-                f"({campaign['total_posts']} posts published)"
-            ),
-        )
+@router.post("/{campaign_id}/cancel")
+async def cancel_fixture_campaign(campaign_id:str,user=Depends(get_current_user)):
+    if not current():raise HTTPException(503,"Canonical campaign profile unavailable")
+    from backend.core.execution.campaign_application import CampaignApplication
+    return CampaignApplication(current()).cancel(user,campaign_id)
 
-    orchestrator = _get_saga_orchestrator(request)
-    mission_executor = _get_mission_executor(request)
-    tool_bridge = _get_tool_bridge(request)
-    event_store = _get_event_store(request)
 
-    post_index = campaign["posts_published"]
-
-    saga = SocialMediaPostingSaga(
-        orchestrator=orchestrator,
-        mission_executor=mission_executor,
-        tool_bridge=tool_bridge,
-        event_store=event_store,
-    )
-
-    success = await saga.execute(
-        campaign_id=campaign_id,
-        agent_id=campaign["agent_id"],
-        tenant_id=tenant_id,
-        platform=campaign["platform"],
-        brief=campaign["brief"],
-        post_index=post_index,
-        total_posts=campaign["total_posts"],
-    )
-
-    if success:
-        campaign["posts_published"] += 1
-        campaign["last_post_at"] = datetime.utcnow().isoformat()
-        if campaign["posts_published"] >= campaign["total_posts"]:
-            campaign["status"] = "completed"
-
-    return RunCampaignResponse(
-        campaign_id=campaign_id,
-        post_index=post_index,
-        success=success,
-        simulated=True,  # Will be False when real platform credentials are configured
-        message=(
-            f"Post {post_index + 1}/{campaign['total_posts']} published successfully"
-            if success
-            else f"Post {post_index + 1}/{campaign['total_posts']} failed — saga compensated"
-        ),
-    )
+@router.post("/{campaign_id}/compensate")
+async def compensate_fixture_campaign(campaign_id:str,body:CampaignRunRequest,user=Depends(get_current_user)):
+    if not current():raise HTTPException(503,"Canonical campaign profile unavailable")
+    from backend.core.execution.campaign_application import CampaignApplication
+    return CampaignApplication(current()).compensate(user,campaign_id,body.fixture_only)

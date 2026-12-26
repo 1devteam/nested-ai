@@ -42,6 +42,8 @@ export interface Mission {
   started_at?: string;
   completed_at?: string;
   credits_used: number;
+  paper_cost_cents?: number;
+  execution?: string;
   budget_limit?: number;
   progress_percentage?: number;
   result?: MissionResult;
@@ -118,10 +120,10 @@ export interface DashboardStats {
   active_agents: number;
   running_missions: number;
   completed_missions_today: number;
-  total_credits: number;
+  total_credits: number | null;
   credits_spent_today: number;
-  compliance_score: number;
-  system_health: 'healthy' | 'degraded' | 'down';
+  compliance_score: number | null;
+  system_health: 'healthy' | 'degraded' | 'down' | 'unverified';
 }
 
 // ---- Revenue Pipeline ----
@@ -188,7 +190,14 @@ export interface RevenueDashboard {
   total_leads: number;
   qualified_leads: number;
   open_opportunities: number;
-  total_pipeline_value: number;
+  pipeline_value: number;
+  real_revenue_verified?: boolean;
+  paper?: {tenant_recognized_revenue_cents:number;tenant_unearned_liability_cents?:number;tenant_net_contribution_cents?:number;tenant_expense_cents?:number;tenant_spendable_cents?:number};
+  enterprise?: {purpose:string;mode:string;real_income_verified:boolean;role_capacity?:{mode:string;limits:Record<string,number>;available:Record<string,number>}|null;economic_schedules:Array<{
+    schedule:string;revision:number;committed_liability_cents:number;
+    policy:{strategy?:{objective:string;revision:number;services:Array<{category:string;cities:string[];max_quantity:number}>;min_net_cents:number;acquisition_cap_cents?:number}};
+    occurrences:Array<{slot:string;sequence:number;status:string;recognized_revenue_cents:number;decision:{selected:string[]|string;strategy_objective?:{revision:number;digest:string};acquisitions?:Array<{demand:string;status:string}>;derived_trials?:Record<string,unknown>;resource_gap?:{comparison_only:boolean;role_units:Record<string,number>;conditional_paper_net_delta_cents:number};selection?:{role_capacity_before?:Record<string,number>;role_reservations?:Record<string,number>}}}>
+  }>};
   proposals_sent: number;
   deals_closed: number;
   total_revenue: number;
