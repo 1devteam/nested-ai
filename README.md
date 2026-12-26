@@ -10,7 +10,7 @@ The A1 R8 realization includes the native ILE integration and selected canonical
 
 ## Start on a separate Ubuntu / WSL machine
 
-Docker Engine with Compose, Python 3.12 with venv support, and Node.js/npm are required. Use a fresh checkout with no existing .env. See [A1 local startup](docs/A1-LOCAL-STARTUP.md) for the isolated ports, prerequisites, first mission, and stop/restart behavior. See [paper runtime](docs/A1-PAPER-RUNTIME.md) for the underlying operational contract.
+Python 3.12 with venv support and Node.js/npm are required. Choose either Docker Engine with Compose or native PostgreSQL and NATS (no Docker Desktop required). Use a fresh checkout with no existing .env. See [A1 local startup](docs/A1-LOCAL-STARTUP.md) for the isolated ports, prerequisites, first mission, and stop/restart behavior. See [paper runtime](docs/A1-PAPER-RUNTIME.md) for the underlying operational contract.
 
 Start with the [living project specification](PROJECT_SPEC.md) for historical architecture and baseline qualifications. [Architecture](docs/ARCHITECTURE.md) explains the shared mechanisms. Historical scale documentation is not a current deployment guide.
 

@@ -6,12 +6,14 @@ Run with an isolated checkout and a Python 3.12 environment.
 """
 from __future__ import annotations
 
+import argparse
 import fcntl
 import getpass
 import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -142,9 +144,10 @@ def configure_database(state):
         pass
 
 
-def check_ports():
-    for port in (13000, 18000, 19001):
+def check_ports(*extra):
+    for port in (13000, 18000, 19001, *extra):
         with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError as exc:
@@ -156,6 +159,121 @@ def spawn(children, name, command, env, cwd=ROOT):
         child = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)
     children.append(child)
     return child
+
+
+def native_tools(pg_data):
+    """Resolve installed binaries, retaining the cluster's original major."""
+    pinned = (pg_data / "PG_VERSION").read_text().strip() if (pg_data / "PG_VERSION").is_file() else None
+    override = os.environ.get("NESTED_A1_PG_BIN")
+    candidates = (
+        [Path(override)] if override else
+        sorted(
+            (path.parent for path in Path("/usr/lib/postgresql").glob("*/bin/postgres")),
+            key=lambda path: int(path.parent.name) if path.parent.name.isdigit() else 0,
+            reverse=True,
+        )
+    )
+    if not candidates and shutil.which("postgres"):
+        candidates = [Path(shutil.which("postgres")).parent]
+    env = local_env()
+    if os.environ.get("LD_LIBRARY_PATH"):
+        env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    for pgbin in candidates:
+        if not all((pgbin / name).is_file() for name in ("postgres", "initdb")):
+            continue
+        version = subprocess.check_output([str(pgbin / "postgres"), "--version"], env=env, text=True).strip()
+        major = version.split()[-1].split(".")[0]
+        if major in {"16", "17"} and (pinned is None or major == pinned):
+            break
+    else:
+        raise RuntimeError("Install PostgreSQL 16 or 17; an existing private cluster requires its original major")
+    natsbin = os.environ.get("NESTED_A1_NATS_BINARY") or shutil.which("nats-server")
+    if not natsbin or not Path(natsbin).is_file():
+        raise RuntimeError("Install nats-server with JetStream support")
+    if not Path(natsbin).is_absolute() or not pgbin.is_absolute():
+        raise RuntimeError("Native service executable paths must be absolute")
+    return pgbin, str(natsbin), env
+
+
+def start_native_services(state, children):
+    """Native transport only. Never touch a system cluster or system service."""
+    from contextlib import closing
+    from psycopg2 import sql
+
+    if os.geteuid() == 0:
+        raise RuntimeError("Run Nested as your normal user, not sudo/root")
+    pg_data = STATE / "postgres"
+    jetstream = STATE / "jetstream"
+    for path in (pg_data, jetstream):
+        if path.is_symlink():
+            raise RuntimeError("Refusing symlinked native data directory")
+        if path.exists() and (not path.is_dir() or path.stat().st_mode & 0o077):
+            raise RuntimeError("Native data directories must be owner-only")
+    if state["configured"] and (not (pg_data / "PG_VERSION").is_file() or not jetstream.is_dir()):
+        raise RuntimeError("Configured native service data is missing. Restore it; no automatic reinitialization.")
+    pgbin, natsbin, env = native_tools(pg_data)
+    if not (pg_data / "PG_VERSION").is_file():
+        if pg_data.exists() and any(pg_data.iterdir()):
+            raise RuntimeError("Incomplete native PostgreSQL directory; preserve it for inspection")
+        # The password is never sent on the command line or retained in an init file.
+        pw = STATE / ("pg-init-" + secrets.token_hex(8))
+        fd = os.open(pw, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "w") as stream:
+                stream.write(state["db_password"] + "\n")
+            command = [
+                str(pgbin / "initdb"), "-D", str(pg_data), "--username=" + OWNER,
+                "--auth-local=scram-sha-256", "--auth-host=scram-sha-256",
+                "--pwfile=" + str(pw), "--no-locale", "-E", "UTF8",
+            ]
+            if os.environ.get("NESTED_A1_PG_SHARE"):
+                command += ["-L", os.environ["NESTED_A1_PG_SHARE"]]
+            with (STATE / "postgres-init.log").open("ab") as log:
+                subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        finally:
+            pw.unlink(missing_ok=True)
+
+    postgres = spawn(children, "postgres", [
+        str(pgbin / "postgres"), "-D", str(pg_data), "-h", "127.0.0.1", "-p", str(DB_PORT),
+        "-c", "unix_socket_directories=", "-c", "max_connections=100",
+    ], env)
+    connection = None
+    for _ in range(120):
+        if postgres.poll() is not None:
+            raise RuntimeError("Private PostgreSQL exited; inspect postgres.log")
+        try:
+            connection = psycopg2.connect(
+                host="127.0.0.1", port=DB_PORT, user=OWNER, password=state["db_password"],
+                dbname="postgres", connect_timeout=1,
+            )
+            break
+        except psycopg2.OperationalError:
+            time.sleep(0.25)
+    if connection is None:
+        raise RuntimeError("Private PostgreSQL did not become ready")
+    with closing(connection) as conn:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_database WHERE datname=%s", (DB,))
+            if not cur.fetchone():
+                if state["configured"] or state.get("tenant"):
+                    raise RuntimeError("Previously configured native database is missing; refusing to recreate")
+                cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(DB)))
+    jetstream.mkdir(mode=0o700, exist_ok=True)
+    broker = spawn(children, "nats", [
+        natsbin, "-js", "-a", "127.0.0.1", "-p", "14273", "-sd", str(jetstream),
+    ], env)
+    for _ in range(120):
+        if broker.poll() is not None:
+            raise RuntimeError("Private NATS exited; inspect nats.log")
+        try:
+            with socket.create_connection(("127.0.0.1", 14273), timeout=0.5) as connection:
+                if connection.recv(4096).startswith(b"INFO "):
+                    return postgres, broker
+        except OSError:
+            pass
+        time.sleep(0.25)
+    raise RuntimeError("Private NATS did not become ready")
 
 
 def stop(child):
@@ -172,7 +290,7 @@ def wait_http(client, child, url, expected, timeout=60):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if child.poll() is not None:
-            raise RuntimeError("Local process exited; check .a1-local logs")
+            raise RuntimeError(f"Local process exited; check {STATE.name} logs")
         try:
             response = client.get(url)
             if response.status_code == expected:
@@ -219,6 +337,15 @@ def register(client, children, state):
 
 
 def main():
+    global STATE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native-services", action="store_true",
+                        help="Launch private PostgreSQL and NATS processes, without Docker")
+    args = parser.parse_args()
+    if args.native_services:
+        STATE = ROOT / ".a1-local-native"
+    else:
+        STATE = ROOT / ".a1-local"
     if (ROOT / ".env").exists() or (ROOT / ".env").is_symlink():
         raise RuntimeError("Use a fresh A1 checkout without an existing .env")
     if not (ROOT / "frontend/node_modules/.bin/vite").exists():
@@ -230,7 +357,7 @@ def main():
     children = []
     with (STATE / "launcher.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        check_ports()
+        check_ports(*((DB_PORT, 14273) if args.native_services else ()))
         state_file = STATE / "state.json"
         if state_file.exists():
             state = read_private(state_file)
@@ -243,7 +370,9 @@ def main():
             }
             save_private(state_file, state)
         try:
-            compose(state, "up", "-d")
+            services = start_native_services(state, children) if args.native_services else ()
+            if not args.native_services:
+                compose(state, "up", "-d")
             db_ready(state).close()
             with httpx.Client(trust_env=False, timeout=5) as client:
                 if not state["configured"]:
@@ -299,10 +428,11 @@ def main():
                 wait_http(client, ui, UI, 200)
                 wait_http(client, ui, UI + "/health", 200)
                 print(f"Nested A1: {UI}  |  API: {API}  |  model: disabled", flush=True)
-                print("Actual Austin public-source research. Paper economics only. Ctrl-C stops the app.", flush=True)
-                while all(child.poll() is None for child in (gateway, api, ui)):
+                print(f"Actual Austin public-source research. Paper economics only. Native services: {args.native_services}.", flush=True)
+                print(f"Ctrl-C stops the app; data retained in {STATE.name}.", flush=True)
+                while all(child.poll() is None for child in (*services, gateway, api, ui)):
                     time.sleep(1)
-                raise RuntimeError("Local app process exited; inspect .a1-local logs")
+                raise RuntimeError(f"Local app process exited; inspect {STATE.name} logs")
         except KeyboardInterrupt:
             print("\nStopping local app (database and broker data preserved).", flush=True)
         finally:

@@ -37,7 +37,45 @@ A valid source outage yields no-effect failure, not invented records. No model
 need be installed. This is a bounded actual source capability, not general
 unrestricted natural-language intelligence.
 
-## Persistence and isolation
+## Docker-free Ubuntu / WSL startup
+
+For a machine where Docker Desktop is unavailable, install the native Ubuntu
+packages once (no Docker engine, Docker context, Docker socket or Desktop
+integration is required):
+
+```bash
+sudo apt update
+sudo apt install -y postgresql-16 nats-server
+cd ~/projects/nested-a1
+git pull --ff-only origin integration/ile-tenant-observation-store
+.venv/bin/python -m scripts.start_a1_local --native-services
+```
+
+If this is a fresh clone, install Python and frontend dependencies using the
+previous section before the final command. Run the launcher as your normal user,
+not sudo. It locates PostgreSQL 16/17 and NATS binaries, initializes a separate
+private cluster with SCRAM authentication, starts both services only on the
+dedicated loopback ports 15473/14273 and uses the existing authenticated
+application, paper receipt owner and local browser. The system PostgreSQL
+cluster and the system NATS service are not used, changed or stopped.
+
+Native mode writes a separate private `.a1-local-native/` tree (including
+PostgreSQL data, JetStream, receipts, credentials and logs). Failed prior Docker
+setup in `.a1-local/` remains untouched. This is a separate local installation,
+not migration of existing operational Docker data. Always restart using
+`--native-services`; Ctrl-C stops all its child processes, including PostgreSQL
+and NATS, while preserving the data. A configured cluster cannot be silently
+recreated or switched to another PostgreSQL major. An occupied port refuses
+startup without stopping the other process.
+
+The exact same mission and browser instructions apply: http://127.0.0.1:13000,
+agent `paper-actor`, model disabled, actual read-only Austin permit research,
+paper-only economics. Ubuntu 24.04 packages use PostgreSQL 16 and NATS 2.10.x.
+The native transport qualification used PostgreSQL 17.12 and NATS 2.10.27; the
+first Ubuntu package-version startup should be checked before making stronger
+claims.
+
+## Persistence and isolation (Docker transport)
 
 Dedicated random Docker Compose project (PostgreSQL and NATS), loopback-only
 ports 15473/14273, API 18000, UI 13000 and paper receipt service 19001. Data and
@@ -76,3 +114,11 @@ witness used actual native PostgreSQL 17.12 and NATS 2.10.27 instead of Docker;
 the Docker Compose transport itself still needs the first operator-machine
 startup check. The prior selected R8 source has 10 independently witnessed
 histories / 498 checks and 113 focused unit passes. No full production claim.
+
+Native-mode direct entrypoint qualification: `python -m scripts.start_a1_local
+--native-services` initialized and migrated a fresh private cluster, started
+actual PostgreSQL 17.12 / NATS 2.10.27 without invoking Docker, authenticated
+the operator, completed a real two-company Austin HVAC mission with
+`model_used=false`, shut down both native services cleanly, restarted, and
+read the same completed mission using the same local login. No new runtime
+owner or source adapter was added. No actual commercial actions or income.
