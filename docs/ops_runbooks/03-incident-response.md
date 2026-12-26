@@ -1,5 +1,8 @@
 # 3. Incident Response
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 ## Playbook: `HighErrorRate`
 
 1.  **Check the Logs Dashboard:** Filter for `level="ERROR"` or `level="CRITICAL"` to identify the root cause. Look for stack traces or specific error messages.

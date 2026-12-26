@@ -1,5 +1,8 @@
 # The OmniPath Economy
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 OmniPath includes a sophisticated internal economy to manage and control the costs associated with running autonomous agents. This system provides granular visibility into resource consumption and powerful tools for budget enforcement.
 
 ## Credits: The Unit of Work
