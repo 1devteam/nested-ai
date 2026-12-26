@@ -1,5 +1,8 @@
 # Omnipath v4.5 Testing Guide
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](README.md).
+
+
 ## Overview
 
 This guide explains how to run and write tests for Omnipath. The test suite includes unit tests, integration tests, and end-to-end tests covering all major features.

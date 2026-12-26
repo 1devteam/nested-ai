@@ -1,5 +1,8 @@
 # Core Services
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 This document provides a brief overview of the core, foundational services that power the OmniPath platform. Understanding these services is essential for any developer working on the system.
 
 ## Event Store
