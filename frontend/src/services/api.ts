@@ -88,7 +88,7 @@ type NativeMission = {id: string; objective: string; status: string; agent_id: s
 function missionView(x: NativeMission): Mission {
   const status = (x.status === 'running' ? 'executing' : x.status) as Mission["status"];
   return {mission_id:x.id, goal:x.objective, status, agent_id:x.agent_id, tenant_id:x.tenant_id,
-    created_at:x.created_at, started_at:x.started_at, completed_at:x.completed_at, credits_used:x.cost || 0, paper_cost_cents:x.paper_cost_cents ?? undefined, execution:x.result?.execution,
+    created_at:x.created_at, started_at:x.started_at, completed_at:x.completed_at, credits_used:x.cost || 0, paper_cost_cents:x.paper_cost_cents ?? undefined, execution:x.result?.execution, model_used:x.result?.model_used,
     steps:x.steps, result:x.result ? {summary:x.result.terminal_receipt ? 'Verified receipt: '+x.result.terminal_receipt : 'Result received', output:JSON.stringify(x.result.artifacts ?? [],null,2), success:status==='completed'} : undefined};
 }
 export const missions = {
@@ -145,64 +145,28 @@ export const audit = {
 // ---- Dashboard ----
 export const dashboard = {
   stats: async (): Promise<DashboardStats> => {
-    // Aggregate from multiple endpoints since there is no single /dashboard/stats endpoint
-    try {
-      const [agentList, missionList] = await Promise.allSettled([
-        agents.list({ limit: 100 }),
-        missions.list({ limit: 100 }),
-      ]);
-
-      const agentData = agentList.status === 'fulfilled' ? agentList.value : [];
-      const missionData = missionList.status === 'fulfilled' ? missionList.value : { items: [], total: 0 };
-
-      const activeAgents = Array.isArray(agentData)
-        ? agentData.filter((a: Agent) => a.status === 'active' || a.status === 'busy').length
-        : 0;
-
-      const missionItems: Mission[] = Array.isArray(missionData)
-        ? missionData
-        : (missionData as PaginatedResponse<Mission>).items || [];
-
-      const runningMissions = missionItems.filter(
-        (m: Mission) => m.status === 'executing' || m.status === 'planning'
-      ).length;
-
-      const today = new Date().toDateString();
-      const completedToday = missionItems.filter(
-        (m: Mission) =>
-          m.status === 'completed' &&
-          m.completed_at &&
-          new Date(m.completed_at).toDateString() === today
-      ).length;
-
-      const creditsSpentToday = missionItems
-        .filter(
-          (m: Mission) =>
-            m.completed_at &&
-            new Date(m.completed_at).toDateString() === today
-        )
-        .reduce((sum: number, m: Mission) => sum + (m.credits_used || 0), 0);
-
-      return {
-        active_agents: activeAgents,
-        running_missions: runningMissions,
-        completed_missions_today: completedToday,
-        total_credits: null,
-        credits_spent_today: creditsSpentToday,
-        compliance_score: null,
-        system_health: 'unverified',
-      };
-    } catch {
-      return {
-        active_agents: 0,
-        running_missions: 0,
-        completed_missions_today: 0,
-        total_credits: null,
-        credits_spent_today: 0,
-        compliance_score: null,
-        system_health: 'degraded',
-      };
-    }
+    // These are bounded reads, not an authoritative total across the enterprise.
+    const [agentList, missionList] = await Promise.allSettled([
+      agents.list({ limit: 100 }),
+      missions.list({ limit: 100 }),
+    ]);
+    const agentData = agentList.status === 'fulfilled' ? agentList.value : null;
+    const missionData = missionList.status === 'fulfilled' ? missionList.value.items : null;
+    const today = new Date().toDateString();
+    const terminalToday = missionData?.filter(m => m.completed_at &&
+      new Date(m.completed_at).toDateString() === today);
+    return {
+      registered_agents: agentData?.length ?? null,
+      active_agents: agentData?.filter(a => a.status === 'active' || a.status === 'busy').length ?? null,
+      running_missions: missionData?.filter(m => m.status === 'executing' || m.status === 'planning').length ?? null,
+      completed_missions_today: terminalToday?.filter(m => m.status === 'completed').length ?? null,
+      total_credits: null,
+      credits_spent_today: terminalToday?.reduce((sum, m) => sum + m.credits_used, 0) ?? null,
+      paper_cost_cents_today: terminalToday && terminalToday.every(m => m.paper_cost_cents !== undefined)
+        ? terminalToday.reduce((sum, m) => sum + (m.paper_cost_cents ?? 0), 0) : null,
+      compliance_score: null,
+      system_health: agentData && missionData ? 'unverified' : 'degraded',
+    };
   },
 };
 
@@ -279,6 +243,22 @@ export const workforces = {
 };
 
 // ---- Health ----
+export interface RuntimeHealth {
+  status?: string;
+  mode?: string;
+  canonical?: boolean;
+  model_mode?: string;
+  model_available?: boolean;
+  research_source?: string;
+  source_data_mode?: string;
+  real_income_verified?: boolean;
+  public_source_last_read?: { status?: string; at?: string; discovery_requests?: number; readback_requests?: number };
+}
 export const health = {
-  check: () => fetch('/health').then(r => r.json()),
+  check: async (): Promise<RuntimeHealth> => {
+    const response = await fetch('/health', { cache: 'no-store' });
+    const data = await response.json();
+    if (!data || typeof data.status !== 'string') throw new Error('Runtime status unavailable');
+    return data;
+  },
 };

@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../services/store';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { auth } from '../../services/api';
+import { auth, health } from '../../services/api';
 
 interface NavItem {
   label: string;
@@ -129,12 +129,7 @@ export default function Layout({ children, title, subtitle, actions }: LayoutPro
   const navigate = useNavigate();
   const cache = useQueryClient();
   const { data: runtime, isError: runtimeError } = useQuery({
-    queryKey: ['runtime-health'], refetchInterval: 30_000,
-    queryFn: async () => {
-      const response=await fetch('/health');
-      if (!response.ok) throw new Error('Runtime unavailable');
-      return response.json() as Promise<{status?:string;mode?:string}>;
-    },
+    queryKey: ['canonical-health'], refetchInterval: 5_000, queryFn: health.check,
   });
   const fixtureReady=!runtimeError&&runtime?.status==='ok'&&['fixture','paper'].includes(runtime?.mode||'');
 

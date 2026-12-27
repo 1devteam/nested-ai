@@ -44,6 +44,7 @@ export interface Mission {
   credits_used: number;
   paper_cost_cents?: number;
   execution?: string;
+  model_used?: boolean;
   budget_limit?: number;
   progress_percentage?: number;
   result?: MissionResult;
@@ -117,11 +118,13 @@ export interface AuditEvent {
 
 // ---- Dashboard ----
 export interface DashboardStats {
-  active_agents: number;
-  running_missions: number;
-  completed_missions_today: number;
+  registered_agents: number | null;
+  active_agents: number | null;
+  running_missions: number | null;
+  completed_missions_today: number | null;
   total_credits: number | null;
-  credits_spent_today: number;
+  credits_spent_today: number | null;
+  paper_cost_cents_today: number | null;
   compliance_score: number | null;
   system_health: 'healthy' | 'degraded' | 'down' | 'unverified';
 }

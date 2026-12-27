@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Layout from '../layout/Layout';
 import { Card, CardTitle, Badge, Btn, Table, Tr, Td, Spinner, EmptyState, Textarea, Input } from '../layout/UI';
 import { missions, agents } from '../../services/api';
@@ -27,7 +27,7 @@ function timeAgo(iso: string) {
 function NewMissionModal({ onClose }: { onClose: () => void }) {
   const [goal, setGoal] = useState('');
   const [agentId, setAgentId] = useState('');
-  const {data:availableAgents} = useQuery({queryKey:['mission-agents'],queryFn:()=>agents.list()});
+  const {data:availableAgents, isError: agentsError, isLoading: agentsLoading} = useQuery({queryKey:['mission-agents'],queryFn:()=>agents.list()});
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -69,10 +69,16 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
           rows={5}
         />
 
-        <label>Agent <select value={agentId} onChange={e=>setAgentId(e.target.value)}>
-          <option value="">Select an authorized agent</option>
-          {availableAgents?.map(a=><option key={a.agent_id} value={a.agent_id}>{a.name}</option>)}
-        </select></label>
+        <label style={{ display: 'block', marginBottom: 12 }}>Agent
+          <select aria-label="Agent" value={agentId} onChange={e=>setAgentId(e.target.value)}
+            style={{ display: 'block', marginTop: 6, width: '100%', padding: '10px 12px',
+              color: 'var(--text-1)', background: 'var(--surface-2)', border: '1px solid var(--border-2)', borderRadius: 6, colorScheme: 'dark' }}>
+            <option value="">{agentsLoading ? 'Loading authorized agents…' : 'Select an authorized agent'}</option>
+            {availableAgents?.map(a=><option key={a.agent_id} value={a.agent_id}>{a.name} ({a.agent_id})</option>)}
+          </select>
+        </label>
+        {agentsError && <p style={{ color: 'var(--danger)' }}>Authorized agent list unavailable. Refresh and retry.</p>}
+        {!agentsLoading && !agentsError && !availableAgents?.length && <p>No authorized agents were returned.</p>}
 
         {error && (
           <div style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 12 }}>{error}</div>
@@ -83,7 +89,7 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
           <Btn
             variant="primary"
             onClick={() => { if (goal.trim() && agentId) mutate(); else setError('Mission goal and agent are required.'); }}
-            disabled={isPending}
+            disabled={isPending || !agentId || !goal.trim()}
           >
             {isPending ? 'Launching…' : 'Launch Mission'}
           </Btn>
@@ -94,6 +100,7 @@ function NewMissionModal({ onClose }: { onClose: () => void }) {
 }
 
 export default function MissionsPage() {
+  const location = useLocation();
   const [showNew, setShowNew] = useState(false);
   const [filter, setFilter] = useState('all');
   const navigate = useNavigate();
@@ -121,7 +128,7 @@ export default function MissionsPage() {
         </Btn>
       }
     >
-      {showNew && <NewMissionModal onClose={() => setShowNew(false)} />}
+      {(showNew || location.pathname === '/missions/new') && <NewMissionModal onClose={() => {setShowNew(false); if (location.pathname === '/missions/new') navigate('/missions', { replace: true });}} />}
 
       {/* Filter tabs */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 20 }}>

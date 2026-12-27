@@ -100,9 +100,11 @@ export default function MissionDetailPage() {
             </div>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
               <Badge variant={statusVariant(mission.status)}>{mission.status}</Badge>
-              {mission.agent_name && (
-                <span style={{ fontSize: 13, color: 'var(--text-2)' }}>Agent: {mission.agent_name}</span>
+              {(mission.agent_name || mission.agent_id) && (
+                <span style={{ fontSize: 13, color: 'var(--text-2)' }}>Agent: {mission.agent_name || mission.agent_id}</span>
               )}
+              <span style={{ fontSize: 13, color: 'var(--text-2)' }}>Model used: {mission.model_used === false ? 'No' : mission.model_used === true ? 'Yes' : 'Not reported'}</span>
+              {mission.paper_cost_cents !== undefined && <span style={{ fontSize: 13, color: 'var(--text-2)' }}>Paper cost: ${(mission.paper_cost_cents/100).toFixed(2)} (not real money)</span>}
               {mission.started_at && (
                 <span style={{ fontSize: 13, color: 'var(--text-2)' }}>
                   Duration: {formatDuration(mission.started_at, mission.completed_at)}
@@ -251,7 +253,8 @@ export default function MissionDetailPage() {
             fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap',
             maxHeight: 400, overflowY: 'auto',
           }}>
-            {mission.result.summary || mission.result.output || 'No result content available.'}
+            <div>{mission.result.summary || 'No result summary available.'}</div>
+            {mission.result.output && <pre style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere', fontSize:12 }}>{mission.result.output}</pre>}
           </div>
         </Card>
       )}
