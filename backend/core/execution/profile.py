@@ -161,7 +161,8 @@ def validate_paper_database(engine):
         actual = set(conn.execute(text("SELECT version_num FROM alembic_version")).scalars())
         role = conn.execute(
             text(
-                "SELECT rolsuper,rolcreatedb,rolcreaterole,rolbypassrls FROM pg_roles WHERE rolname=current_user"
+                "SELECT rolsuper,rolcreatedb,rolcreaterole,rolbypassrls FROM pg_roles "
+                "WHERE rolname=current_user"
             )
         ).one()
         tables = conn.execute(
@@ -188,7 +189,8 @@ def validate_paper_database(engine):
 
 def compose_paper(settings):
     """Construct the explicit runtime. Startup validates actual dependencies."""
-    import re, os
+    import re
+    import os
     from urllib.parse import urlsplit
     from backend.database import session as host
     from backend.database.models import Agent, User, Tenant

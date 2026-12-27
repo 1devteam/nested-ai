@@ -9,7 +9,7 @@ from typing import Any
 from .findings import Findings, _plain, render_findings
 from .language_cooperation_v4 import CooperationV4
 from .language_cooperation_v3 import ScopedUnderstandingV3
-from .document_scope import DocumentUnderstanding, PURPOSE
+from .document_scope import DocumentUnderstanding
 
 
 def render_findings_v2(

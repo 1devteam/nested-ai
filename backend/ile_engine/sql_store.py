@@ -43,7 +43,8 @@ def committed_evidence(connection, tenant):
     withdrawn = (
         connection.execute(
             text(
-                "SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"
+                "SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant "
+                "ORDER BY id"
             ),
             {"tenant": tenant},
         )
@@ -71,7 +72,8 @@ def locked_evidence(connection, tenant):
             obs = (
                 connection.execute(
                     text(
-                        "SELECT payload FROM ile_observation_records WHERE tenant_id=:tenant ORDER BY id"
+                        "SELECT payload FROM ile_observation_records WHERE "
+                        "tenant_id=:tenant ORDER BY id"
                     ),
                     {"tenant": tenant},
                 )
@@ -81,7 +83,8 @@ def locked_evidence(connection, tenant):
             withdrawn = (
                 connection.execute(
                     text(
-                        "SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"
+                        "SELECT identity FROM ile_observation_withdrawals WHERE "
+                        "tenant_id=:tenant ORDER BY id"
                     ),
                     {"tenant": tenant},
                 )

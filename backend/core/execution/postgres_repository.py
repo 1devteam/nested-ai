@@ -195,14 +195,17 @@ class PostgresRepository(Repository):
                         if key not in before[bucket]:
                             conn.execute(
                                 text(
-                                    "INSERT INTO execution_records(tenant,bucket,id,body) VALUES (:tenant,:bucket,:id,CAST(:body AS jsonb))"
+                                    "INSERT INTO execution_records(tenant,bucket,id,body) "
+                                    "VALUES (:tenant,:bucket,:id,CAST(:body AS jsonb))"
                                 ),
                                 args,
                             )
                         elif before[bucket][key] != value:
                             updated = conn.execute(
                                 text(
-                                    "UPDATE execution_records SET body=CAST(:body AS jsonb) WHERE tenant=:tenant AND bucket=:bucket AND id=:id"
+                                    "UPDATE execution_records SET body=CAST(:body AS "
+                                    "jsonb) WHERE tenant=:tenant AND bucket=:bucket AND "
+                                    "id=:id"
                                 ),
                                 args,
                             )
@@ -240,8 +243,9 @@ class PostgresRepository(Repository):
             self.scoped(conn, tenant)
             conn.execute(
                 text(
-                    """INSERT INTO execution_delivery_acks(tenant,event_id,stream,sequence)
-                   VALUES (:tenant,:id,:stream,:sequence) ON CONFLICT (tenant,event_id) DO NOTHING"""
+                    "INSERT INTO execution_delivery_acks(tenant,event_id,stream,sequence)\n"
+                    "                   VALUES (:tenant,:id,:stream,:sequence) ON CONFLICT "
+                    "(tenant,event_id) DO NOTHING"
                 ),
                 {"tenant": tenant, "id": event_id, "stream": stream, "sequence": sequence},
             )
@@ -253,7 +257,8 @@ class PostgresRepository(Repository):
                 dict(row)
                 for row in conn.execute(
                     text(
-                        "SELECT event_id,stream,sequence FROM execution_delivery_acks WHERE tenant=:tenant ORDER BY event_id"
+                        "SELECT event_id,stream,sequence FROM execution_delivery_acks "
+                        "WHERE tenant=:tenant ORDER BY event_id"
                     ),
                     {"tenant": tenant},
                 ).mappings()

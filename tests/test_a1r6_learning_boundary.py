@@ -3,8 +3,10 @@
 import pytest
 from unittest.mock import AsyncMock
 from backend.observation.verified_outcome import VerifiedOutcomeObserver
-from backend.ile_engine.ile.induction import Relation
 from types import SimpleNamespace
+
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.asyncio

@@ -8,15 +8,13 @@ Built with Pride for Obex Blackvault
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 from typing import List, Optional, Dict
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from backend.api.routes.auth import get_current_user
 from backend.core.execution.profile import require_runtime
 from backend.database.session import get_db
-from backend.database.models import Agent, Mission
-from backend.models.domain.user import User
+from backend.database.models import Agent
 
 router = APIRouter(prefix="/api/v1/performance", tags=["performance"])
 

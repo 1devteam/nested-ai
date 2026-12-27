@@ -6,15 +6,13 @@ be explicitly approved for fixture-only posting. No credential or live tool path
 
 from datetime import datetime, timezone
 from fastapi import HTTPException
-from .identity import identity, fingerprint
+from .identity import identity
 from .profile import conflict
 from .campaign_contract import (
     BRIEF,
     DRAFT,
     PUBLISH,
     REMOVE,
-    expected_draft,
-    draft_for_publish,
     publication_readback,
 )
 from .artifacts import reviewed_report, proof_binding

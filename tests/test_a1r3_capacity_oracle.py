@@ -4,6 +4,11 @@ import itertools
 import random
 from backend.economy.treasury.allocation import Allocation
 
+import pytest
+
+
+pytestmark = pytest.mark.unit
+
 
 def test_role_capacity_randomized_oracle():
     rng = random.Random(223229)

@@ -6,7 +6,10 @@ This adapter does not synthesize facts, grant permission or persist business sta
 
 from pathlib import Path
 from urllib.parse import urlsplit
-import json, re, stat, os
+import json
+import re
+import stat
+import os
 import httpx
 from .contracts import ProviderReceipt
 from .identity import fingerprint

@@ -50,7 +50,8 @@ class DocumentScope:
         if direction != "interpret" or not isinstance(value, str):
             raise ValueError("document expression")
         match = re.fullmatch(
-            r"(?:please )?(?:read|review|inspect|research) (?:the )?(?:public )?(?:homepage|home page) "
+            "(?:please )?(?:read|review|inspect|research) (?:the )?(?:public "
+            ")?(?:homepage|home page) "
             r"(?:of|at|on) (https://[^\s]+) and (?:report|summarize|identify|describe) "
             r"(?:its services|the services offered|what services ([a-z0-9 &.-]{1,80}) offers)",
             value.strip().casefold(),

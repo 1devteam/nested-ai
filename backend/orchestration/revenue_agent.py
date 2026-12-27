@@ -264,7 +264,10 @@ Return as JSON with keys: title, executive_summary, body, call_to_action
         *,
         user_id: str,
     ) -> RevenueRunResult:
-        """Direct business execution is retired; reuse proposal methods via canonical commercial work."""
+        (
+            "Direct business execution is retired; reuse proposal methods via canonical "
+            "commercial work."
+        )
         raise RuntimeError("Canonical commercial execution is required")
 
     # -----------------------------------------------------------------------

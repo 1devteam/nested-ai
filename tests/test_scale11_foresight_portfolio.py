@@ -1,7 +1,14 @@
 """Forecast H113 and bounded subset oracle against the actual Allocation owner."""
 
-import itertools, random, unittest
+import itertools
+import random
+import unittest
 from backend.economy.treasury.allocation import Allocation
+
+import pytest
+
+
+pytestmark = pytest.mark.unit
 
 
 class PortfolioOracle(unittest.TestCase):

@@ -5,7 +5,6 @@ All values are integer minor units in a fixture USD book. Every journal is balan
 """
 
 from __future__ import annotations
-from typing import Any
 from backend.core.execution.identity import identity as key
 
 

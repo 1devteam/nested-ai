@@ -145,7 +145,8 @@ def report_text(groups):
     ]
     if public:
         lines.append(
-            "City of Austin issued permit listings; company/locality and work attribution only, not license status or quality."
+            "City of Austin issued permit listings; company/locality and work attribution "
+            "only, not license status or quality."
         )
     for group in groups:
         rows = group["records"]
@@ -375,7 +376,8 @@ def numeric_artifact(payload, calcs=None):
 def code_artifact(payload, code):
     # No eval, compile, exec, subprocess or imports from generated code. Inspect
     # one function, evaluate only the declared arithmetic using trusted Python.
-    import ast, operator
+    import ast
+    import operator
 
     if not isinstance(code, str) or not 0 < len(code) <= 1024:
         return None

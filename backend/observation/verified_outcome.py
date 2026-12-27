@@ -225,7 +225,8 @@ class VerifiedOutcomeObserver:
 
                     if not conn.execute(
                         text(
-                            "SELECT has_table_privilege(current_user,'ile_observation_records','INSERT')"
+                            "SELECT has_table_privilege(current_user,'ile_observation_recor"
+                            "ds','INSERT')"
                         )
                     ).scalar():
                         raise ValueError("evidence writer unavailable")

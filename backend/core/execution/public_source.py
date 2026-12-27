@@ -6,7 +6,13 @@ The separately configured paper gateway remains the receipt/economic owner.
 from datetime import datetime, timezone, timedelta
 from copy import deepcopy
 from urllib.parse import urlencode
-import re, ssl, threading, time, json, hashlib, logging
+import re
+import ssl
+import threading
+import time
+import json
+import hashlib
+import logging
 import httpx
 from .paper_gateway import PaperUnavailable, loopback_origin
 
@@ -72,8 +78,8 @@ class AustinPermits:
     def _predicate(category):
         code, trade, extra = TRADE[category]
         return (
-            f"permittype='{code}' AND contractor_trade='{trade}' AND upper(contractor_city)='AUSTIN' AND contractor_company_name IS NOT NULL"
-            + extra
+            f"permittype='{code}' AND contractor_trade='{trade}' AND "
+            f"upper(contractor_city)='AUSTIN' AND contractor_company_name IS NOT NULL" + extra
         )
 
     def _get(self, where, limit, *, order=False):
@@ -178,7 +184,8 @@ class AustinPermits:
                     if code == "MP"
                     else "issued plumbing permit"
                 ),
-                "assertion": "provider-listed contractor company and locality; not license, quality, or contact verification",
+                "assertion": "provider-listed contractor company and locality; "
+                "not license, quality, or contact verification",
             },
         }
 
@@ -189,7 +196,8 @@ class AustinPermits:
         now = datetime.now(timezone.utc).date()
         where = (
             self._predicate(category)
-            + f" AND issue_date >= '{(now-timedelta(days=90)).isoformat()}T00:00:00' AND issue_date <= '{now.isoformat()}T23:59:59'"
+            + f" AND issue_date >= '{(now-timedelta(days=90)).isoformat()}T00:00:00' AND "
+            f"issue_date <= '{now.isoformat()}T23:59:59'"
         )
         raw = self._get(where, 100, order=True)
         observed_at = datetime.now(timezone.utc).isoformat()
@@ -298,7 +306,8 @@ class PublicWebsite:
 
     @staticmethod
     def addresses(host):
-        import ipaddress, socket
+        import ipaddress
+        import socket
 
         addresses = {
             ipaddress.ip_address(row[4][0])
@@ -444,7 +453,8 @@ class PublicWebsite:
             # Do not infer service offerings from a product or a navigation link.
             lead = " ".join(text for _, text in block[:3]).casefold()
             if re.search(
-                r"\b(?:services|what we do|what we offer|development scope|capabilities|solutions)\b",
+                "\\b(?:services|what we do|what we offer|development "
+                "scope|capabilities|solutions)\\b",
                 lead,
             ):
                 groups.append([{"kind": tag, "text": text} for tag, text in block[:15]])
@@ -456,7 +466,8 @@ class PublicWebsite:
             "url": origin,
             "title": title,
             "sections": sections,
-            "assertion": "Extracted service-related public page text; website self-description, not independent validation of the provider's business claims",
+            "assertion": "Extracted service-related public page text; website self-description, "
+            "not independent validation of the provider's business claims",
         }
         assertion["content_digest"] = fingerprint(assertion)
         return {

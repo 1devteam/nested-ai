@@ -1,6 +1,6 @@
 """Bounded campaign saga artifacts and independent fixture posting readback."""
 
-from .identity import fingerprint, identity
+from .identity import fingerprint
 from .artifacts import reviewed_report, proof_binding
 
 BRIEF = "Prepare a redacted aggregate research summary."
@@ -11,7 +11,11 @@ REMOVE = "fixture_remove_post"
 
 def aggregate_text(report):
     count = sum(len(g["records"]) for g in report["groups"])
-    return f"Simulation-only research summary: verified {count} supplied records across {len(report['groups'])} research scopes. No entities or contact information disclosed."
+    return (
+        f"Simulation-only research summary: verified {count} supplied records across "
+        f"{len(report['groups'])} research scopes. No entities or contact information "
+        f"disclosed."
+    )
 
 
 def source(db, payload, reader, tenant, principal):

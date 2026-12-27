@@ -20,13 +20,13 @@ from ...agents.compliance.risk_scoring import (
     get_risk_scoring_engine,
     RiskTier,
 )
-from ...agents.compliance.approval_workflows import (
-    get_approval_workflow,
-)
 from ...agents.compliance.impact_assessment import (
     get_impact_assessor,
 )
-from ...agents.compliance.regulatory_mapping import AuthorityLevel
+
+from fastapi import Depends
+from backend.api.routes.auth import get_current_user
+from backend.api.routes.approval import approval_action, approval_owner
 
 
 router = APIRouter(prefix="/api/v1/risk", tags=["risk"])
@@ -122,11 +122,6 @@ class MitigationStrategyResponse(BaseModel):
 # ============================================================================
 # Risk Scoring Endpoints
 # ============================================================================
-
-
-from fastapi import Depends
-from backend.api.routes.auth import get_current_user
-from backend.api.routes.approval import approval_action, approval_owner
 
 
 def _risk_approval(row):

@@ -1,9 +1,7 @@
 """Model-free document scope and independent website evidence controls."""
 
 from copy import deepcopy
-import asyncio
 import socket
-from unittest.mock import patch
 import pytest
 
 from backend.ile_engine.language import interpret_for_work
@@ -13,14 +11,24 @@ from backend.core.execution.acceptance import evaluate_work
 from backend.core.execution.application import Application
 from backend.core.execution.work_adapter import perform_research
 
-GOAL = "Read the public homepage of https://first-company.com and report what services First Company offers. Do not contact anyone or submit any forms."
+
+pytestmark = pytest.mark.unit
+
+GOAL = (
+    "Read the public homepage of https://first-company.com and report what services First "
+    "Company offers. Do not contact anyone or submit any forms."
+)
 C = {
     "website": "https://first-company.com/",
     "category": "website services",
     "quantity": 1,
     "capability": "researcher",
 }
-HTML = b"<html><head><title>Example</title></head><main><section><h2>Services</h2><h3>Engineering</h3><p>Build systems.</p></section><form><p>Do not include.</p></form></main></html>"
+HTML = (
+    b"<html><head><title>Example</title></head><main><section><h2>Services</h2><h3>Engineer"
+    b"ing</h3><p>Build systems.</p></section><form><p>Do not "
+    b"include.</p></form></main></html>"
+)
 
 
 def test_document_reciprocal_and_retained_permit():

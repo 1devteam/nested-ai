@@ -2,7 +2,7 @@
 Fixture inventories are independent source records; result text is not authority.
 """
 
-from .identity import fingerprint, identity
+from .identity import fingerprint
 
 
 def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principal=None, depth=0):

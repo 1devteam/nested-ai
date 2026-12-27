@@ -253,7 +253,6 @@ def event_summary(db, reader, t, contract):
     events = book_events(db, t, contract)
     if not events or any(x.get("version") != 2 for x in events):
         return None
-    prior = 0
     collected = 0
     refunded = 0
     earned = 0

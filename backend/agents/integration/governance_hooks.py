@@ -360,8 +360,6 @@ class GovernanceHooks:
         from backend.agents.registry.asset_registry import AIAsset, AssetType as MemoryType
         from backend.database.models import Agent
         from backend.database.governance_models import (
-            GovernanceApproval,
-            GovernanceAuditEvent,
             AssetStatus,
             ComplianceStatus,
         )

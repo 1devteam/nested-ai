@@ -11,13 +11,12 @@ from fastapi import APIRouter, HTTPException, status, Query, Depends, Background
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-import uuid
 import logging
 
 from sqlalchemy.orm import Session
 from backend.core.execution.profile import current, token, conflict
 from backend.database import get_db
-from backend.database.models import Mission, Agent
+from backend.database.models import Agent
 from backend.models.domain.mission import MissionStatus, MissionPriority
 
 # Import authentication dependency

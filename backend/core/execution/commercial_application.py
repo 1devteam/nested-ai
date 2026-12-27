@@ -309,7 +309,8 @@ class CommercialApplication:
             if r["principal"] == p and r["intent"].get("metadata", {}).get("commercial_offer")
         ]
         views = [self.view(user, c, state=db) for c in sorted(set(contracts))]
-        # The shared tenant book is labeled as paper accounting; contract detail remains principal-scoped.
+        # The shared tenant book is labeled as paper accounting; contract detail remains
+        # principal-scoped.
         out = {
             "mode": "paper",
             "currency": "USD",

@@ -29,7 +29,6 @@ from backend.core.logging_config import get_logger
 from backend.ile_engine.language import (
     MissionLanguageInput,
     WorkforceLanguageInput,
-    prepare_work_language,
 )
 
 logger = get_logger(__name__)

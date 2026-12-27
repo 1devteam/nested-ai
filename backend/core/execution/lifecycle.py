@@ -9,8 +9,11 @@ import json
 from typing import Any, Callable
 
 from .contracts import read_only_effect
-from .identity import canonical, identity, fingerprint
+from .identity import canonical as _canonical, identity, fingerprint
 from backend.economy.treasury.paper import PaperTreasury
+
+# Historical simulator consumers import this canonical representation here.
+canonical = _canonical
 
 
 @dataclass(frozen=True)
