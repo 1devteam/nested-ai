@@ -14,6 +14,24 @@ async def perform_research(tenant, command, payload, records):
         operation_id=command,
         records=records,
     )
+    if c.get("website"):
+        from .identity import fingerprint
+        from backend.ile_engine.ile.linguistic.document_scope import MODE
+        if (not language or language.document_scope!=(c["website"],c["category"]) or not language.directive
+                or not language.findings or payload.get("source_mode")!=MODE):
+            return {"ok":False,"scope_changed":True}
+        index={row["id"]:row for row in records}
+        selected=[{field:index[rid][field] for field in ("id","name","category","website","evidence")}
+                  for rid in language.findings.accepted]
+        assertions=[index[rid]["source_assertion"] for rid in language.findings.accepted]
+        dates={index[rid].get("source_observed_at") for rid in language.findings.accepted}
+        return {"ok":language.findings.status=="complete","ids":list(language.findings.accepted),
+                "category":c["category"],"website":c["website"],"capability":c["capability"],
+                "no_contact":True,"directive":language.directive,"generation":language.generation,
+                "execution":"ile_read_only","records":selected,"records_digest":fingerprint(selected),
+                "source_mode":MODE,"source_assertions":assertions,"source_assertions_digest":fingerprint(assertions),
+                "source_observed_at":next(iter(dates)) if len(dates)==1 else None,
+                "source_exhaustive":False,"real_income_verified":False}
     if payload.get("execution")=="ile_read_only" and (
         language is None or language.research_scope!=(c["category"],c["city"],c["quantity"])
     ):

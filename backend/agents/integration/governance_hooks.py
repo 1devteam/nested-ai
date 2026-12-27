@@ -455,9 +455,17 @@ class GovernanceHooks:
         marker=payload.get("source_mode") or intent.get("source_mode")
         source_ok=True
         if marker or operation=="public_source_read":
-            source_ok=(marker=="austin_issued_permits" and cfg.get("paper_research_source")==marker
-                and ((operation=="public_source_read" and read_only_effect(payload)) or
-                     (operation=="coordinate" and intent.get("execution")=="ile_verified_plan")))
+            if marker=="public_website":
+                from backend.core.execution.public_source import PublicWebsite
+                source_ok=(cfg.get("paper_public_website_read") is True
+                    and cfg.get("paper_research_source")=="austin_issued_permits"
+                    and operation=="public_source_read" and read_only_effect(payload)
+                    and payload.get("execution")=="ile_read_only" and PublicWebsite.supports(payload.get("criteria"))
+                    and intent.get("metadata",{}).get("entry")=="mission" and not intent.get("parent"))
+            else:
+                source_ok=(marker=="austin_issued_permits" and cfg.get("paper_research_source")==marker
+                    and ((operation=="public_source_read" and read_only_effect(payload) and "website" not in (payload.get("criteria") or {})) or
+                         (operation=="coordinate" and intent.get("execution")=="ile_verified_plan")))
         if (asset_type != "agent" or asset.status != AssetStatus.ACTIVE
             or asset.compliance_status != ComplianceStatus.COMPLIANT or asset.risk_tier is None
             or not db.query(Agent).filter_by(id=actor, tenant_id=tenant).first()):

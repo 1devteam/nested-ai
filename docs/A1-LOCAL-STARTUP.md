@@ -122,3 +122,63 @@ the operator, completed a real two-company Austin HVAC mission with
 `model_used=false`, shut down both native services cleanly, restarted, and
 read the same completed mission using the same local login. No new runtime
 owner or source adapter was added. No actual commercial actions or income.
+
+## Public homepage research (one delegated class of work)
+
+The original Austin scope needed a geographic category and quantity; an
+explicit homepage locator is a distinct document objective in the same ILE
+cooperation and the same canonical read-only execution/receipt lifecycle. This
+is not general search discovery, authenticated browsing or arbitrary scripts.
+
+To delegate the public HTTPS homepage service-research capability once, stop
+the running native launcher with Ctrl-C, pull the updated branch, then run:
+
+```bash
+cd ~/projects/nested-a1
+git pull --ff-only origin integration/ile-tenant-observation-store
+.venv/bin/python -m scripts.start_a1_local --native-services --allow-public-web-research
+```
+
+It updates only the existing tenant's restricted public read authority after an
+explicit operator confirmation flag. No new book, tenant, agent or database
+schema. Subsequent ordinary native launcher starts retain the grant. Every
+website is not individually allowlisted: the supported class is explicit HTTPS
+homepages with public global-unicast DNS addresses, port 443, pinned IP
+connection and hostname TLS validation, no redirects, credentials, scripts,
+subresources, forms, query strings, deep paths, private addresses or contact.
+A site without an extractable main service section is held. Selection of
+website-service text is deterministic; it reports source self-description,
+not validated business claims or an inferred general understanding.
+
+First mission (existing paper-actor):
+
+> Read the public homepage of https://1devteam.com and report what services 1DevTeam offers. Do not contact anyone or submit any forms.
+
+Canonical mission acceptance independently rereads the exact public homepage
+and binds its projected service evidence. A short independent readback cache
+may serve repeated proof traversal (fresh discovery always invalidates the
+selected document). Website request counters are separate from Austin permit
+counters. The website reader uses a direct public DNS/TLS connection; it does
+not implicitly trust the permit provider's configured loopback proxy.
+
+### R9 qualification boundary
+
+The native configured application first rejected website research before
+delegation, then completed and retained an actual Austin permit mission.
+After the explicit class grant on the existing tenant, a separate actual
+HTTPS discovery and independent readback of 1devteam.com's public homepage
+produced the site's Software & systems, Products and Applied R&D sections.
+Website counters: 1 discovery, 1 readback, 0 cache hits at completion.
+The verified receipt remained readable after restarting; two corresponding
+receipt-bound ILE observations were persisted with supporting polarity.
+This is evidence of retained experience, not a claim of generalized learning
+from one mission. Private addresses and extra contact actions were held.
+
+The cloud witness uses a **test-only trusted proxy transport substitution**
+for the selected actual homepage, because direct DNS is unavailable in that
+cloud environment. Native PostgreSQL/NATS, normal ASGI, authorization,
+interpretation, receipt and learning mechanisms are actual. Direct pinned
+DNS/TLS is separately checked with controlled transport tests; the operator
+machine's actual direct HTTPS run remains the final qualification. There is no
+proxy fallback, no test shim, and no fixture website content in the shipped
+launcher. 126 selected regression tests and frontend build passed.

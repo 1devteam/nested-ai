@@ -148,3 +148,199 @@ class AustinPermits:
     def status(self):
         with self._lock:return {**self._status,**self._stats}
     def close(self):self.client.close()
+
+
+class PublicWebsite:
+    """Bounded actual public homepage retrieval, independently re-read.
+
+    Resolve and pin a global IP, preserve hostname TLS verification, and never
+    follow redirects, send credentials, execute scripts, submit forms or load
+    subordinate resources. This is a source adapter, not an authority.
+    """
+    mode = "public_website"
+    readback_ttl = 90
+    max_response = 500_000
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._cache = {}
+        self._stats = {"discovery_requests": 0, "readback_requests": 0, "cache_hits": 0, "failed_requests": 0}
+        self._status = {"status": "not_checked"}
+
+    @staticmethod
+    def supports(criteria):
+        from backend.ile_engine.ile.linguistic.document_scope import public_origin, PURPOSE
+        try:
+            return (set(criteria) == {"website", "category", "quantity", "capability"}
+                    and public_origin(criteria["website"]) == criteria["website"]
+                    and criteria["category"] == PURPOSE and type(criteria["quantity"]) is int
+                    and criteria["quantity"] == 1 and criteria["capability"] == "researcher")
+        except (TypeError, ValueError, KeyError):
+            return False
+
+    @staticmethod
+    def addresses(host):
+        import ipaddress, socket
+        addresses = {ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        if not addresses or any(not address.is_global or address.is_multicast
+                                or address.is_reserved or address.is_unspecified
+                                for address in addresses):
+            raise PaperUnavailable("Public homepage resolves outside global unicast address space")
+        return sorted(addresses, key=lambda address: (address.version, int(address)))[:4]
+
+    @classmethod
+    def _download(cls, origin):
+        from urllib.parse import urlsplit
+        import urllib3
+        from backend.ile_engine.ile.linguistic.document_scope import public_origin
+        host = urlsplit(public_origin(origin)).hostname
+        # Use a literal validated address as the connection target, and the
+        # requested hostname for TLS SNI and certificate identity. No DNS
+        # lookup of the hostname occurs after the global-address check.
+        for address in cls.addresses(host):
+            pool = urllib3.HTTPSConnectionPool(
+                str(address), port=443, server_hostname=host, assert_hostname=host,
+                ssl_context=ssl.create_default_context(),
+                timeout=urllib3.Timeout(connect=5, read=8, total=12), retries=False,
+            )
+            try:
+                response = pool.urlopen("GET", "/", redirect=False, preload_content=False,
+                    headers={"Host":host,"Accept":"text/html","Accept-Encoding":"identity",
+                             "User-Agent":"NestedPublicResearch/1.0"})
+                try:
+                    if response.status != 200 or "text/html" not in response.headers.get("Content-Type","").lower():
+                        raise PaperUnavailable("Homepage unavailable; redirects and non-HTML responses are held")
+                    if response.headers.get("Content-Encoding","identity").lower() not in ("identity",""):
+                        raise PaperUnavailable("Unexpected homepage encoding")
+                    data = response.read(cls.max_response + 1, decode_content=False)
+                    if len(data)>cls.max_response:
+                        raise PaperUnavailable("Homepage exceeds bounded response")
+                    return data
+                finally:
+                    response.close()
+            except urllib3.exceptions.HTTPError:
+                continue
+            finally:
+                pool.close()
+        raise PaperUnavailable("Public HTTPS homepage unavailable")
+
+    @staticmethod
+    def _project(origin, raw):
+        from html.parser import HTMLParser
+        from urllib.parse import urlsplit
+        from backend.ile_engine.ile.linguistic.document_scope import PURPOSE
+        from .identity import fingerprint
+
+        class Extract(HTMLParser):
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.main = 0
+                self.section = 0
+                self.skip = 0
+                self.parts = []
+                self.current = None
+                self.blocks = []
+                self.title = []
+                self.in_title = False
+
+            def handle_starttag(self, tag, attrs):
+                if tag in ("script","style","noscript","template","form","pre","code"):
+                    self.skip += 1
+                if self.skip: return
+                if tag == "title": self.in_title = True
+                if tag == "main": self.main += 1
+                if self.main and tag == "section":
+                    if self.section == 0: self.parts = []
+                    self.section += 1
+                if self.main and self.section and tag in ("h1","h2","h3","h4","p","li"):
+                    self.current = [tag, []]
+
+            def handle_endtag(self, tag):
+                if tag in ("script","style","noscript","template","form","pre","code"):
+                    self.skip = max(0,self.skip-1)
+                    return
+                if self.skip: return
+                if tag == "title": self.in_title = False
+                if self.current and tag == self.current[0]:
+                    text = " ".join(" ".join(self.current[1]).split())
+                    if text and text.isprintable():
+                        self.parts.append((tag,text[:480]))
+                    self.current = None
+                if tag == "section" and self.section:
+                    self.section -= 1
+                    if not self.section: self.blocks.append(tuple(self.parts))
+                if tag == "main": self.main = max(0,self.main-1)
+
+            def handle_data(self, text):
+                if self.skip: return
+                if self.in_title: self.title.append(text)
+                if self.current: self.current[1].append(text)
+
+        parser = Extract()
+        parser.feed(raw.decode("utf-8",errors="strict"))
+        title = " ".join(" ".join(parser.title).split())[:180]
+        groups = []
+        for block in parser.blocks:
+            # Objective-specific selection of actual visible headings/paragraphs.
+            # Do not infer service offerings from a product or a navigation link.
+            lead = " ".join(text for _,text in block[:3]).casefold()
+            if re.search(r"\b(?:services|what we do|what we offer|development scope|capabilities|solutions)\b",lead):
+                groups.append([{"kind":tag,"text":text} for tag,text in block[:15]])
+        if not title or not groups:
+            raise PaperUnavailable("No service-related homepage section could be established")
+        sections = groups[:2]
+        assertion = {"provider":"public website","url":origin,"title":title,"sections":sections,
+                     "assertion":"Extracted service-related public page text; website self-description, not independent validation of the provider's business claims"}
+        assertion["content_digest"] = fingerprint(assertion)
+        return {"id":"website:"+urlsplit(origin).hostname,"name":title,"category":PURPOSE,
+                "website":origin,"evidence":origin,"source_assertion":assertion}
+
+    def _read(self, origin, *, discovery):
+        from backend.ile_engine.ile.linguistic.document_scope import public_origin
+        with self._lock:
+            self._stats["discovery_requests" if discovery else "readback_requests"] += 1
+        try:
+            origin = public_origin(origin)
+            data = self._download(origin)
+            row = self._project(origin,data)
+            observed = datetime.now(timezone.utc).isoformat()
+            with self._lock:
+                self._status = {"status":"observed","at":observed,"url":origin,
+                                "response_sha256":hashlib.sha256(data).hexdigest()}
+            row["source_observed_at"] = observed
+            return row
+        except (OSError, ValueError, TypeError, PaperUnavailable):
+            with self._lock:
+                self._stats["failed_requests"] += 1
+                self._status = {"status":"unavailable","at":datetime.now(timezone.utc).isoformat()}
+            raise PaperUnavailable("Public website source unavailable or unsupported") from None
+
+    def discover(self, tenant, criteria, limit):
+        if not self.supports(criteria) or type(limit) is not int or limit < 1:
+            raise PaperUnavailable("Unresolved public website scope")
+        row = self._read(criteria["website"],discovery=True)
+        with self._lock:
+            self._cache.pop((tenant,row["id"]),None)
+        return [row]
+
+    def record(self, tenant, rid):
+        if not isinstance(rid,str) or not rid.startswith("website:"): return None
+        key = tenant,rid
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached and cached[0]>time.monotonic():
+                self._stats["cache_hits"] += 1
+                return deepcopy(cached[1])
+        row = self._read("https://"+rid.removeprefix("website:")+"/",discovery=False)
+        if row["id"] != rid: raise PaperUnavailable("Document identity mismatch")
+        with self._lock:
+            now = time.monotonic()
+            self._cache = {k:v for k,v in self._cache.items() if v[0]>now}
+            if len(self._cache)<256: self._cache[key] = now+self.readback_ttl,deepcopy(row)
+        return row
+
+    def status(self):
+        with self._lock: return {**self._status,**self._stats}
+
+    def close(self):
+        pass

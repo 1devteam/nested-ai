@@ -114,6 +114,10 @@ class Application:
         payload=intent.get("effects",{}).get("work",{})
         marker=payload.get("source_mode") or intent.get("source_mode")
         if mode=="fixture":return marker is None
+        if marker=="public_website":
+            return (set(intent.get("effects",{}))=={"work"} and payload.get("execution")=="ile_read_only"
+                and read_only_effect(payload) and not intent.get("parent") and intent.get("metadata",{}).get("entry")=="mission"
+                and self.provider.source_for(payload.get("criteria"))==marker)
         if marker!=mode:return False
         if "workforce_plan" in intent:
             meta=intent.get("metadata",{})
@@ -121,7 +125,7 @@ class Application:
                     and not any(k in meta for k in ("commercial_offer","internal_offer","derived_trial"))
                     and not any(k in intent for k in ("commercial","economic_cycle","compensation_of")))
         return (set(intent.get("effects",{}))=={"work"} and read_only_effect(payload)
-                and (self.provider.supports_research(payload.get("criteria")) if payload.get("execution")=="ile_read_only"
+                and ((self.provider.source_for(payload.get("criteria"))==mode if hasattr(self.provider,"source_for") else self.provider.supports_research(payload.get("criteria"))) if payload.get("execution")=="ile_read_only"
                 else bool(intent.get("parent") and payload.get("artifact_contract"))))
 
     def grant(self, t, p, intent, *, actor=None,binding=None):
@@ -200,6 +204,13 @@ class Application:
         lang = await prepare_work_language(
             goal, consumer="scale02_ingress", tenant_id=t, operation_id=operation
         )
+        if lang and lang.document_scope:
+            from backend.ile_engine.ile.linguistic.document_scope import PURPOSE,MODE
+            website,purpose=lang.document_scope
+            c={"website":website,"category":purpose,"quantity":1,"capability":"researcher"}
+            if not native or purpose!=PURPOSE or not getattr(self.provider,"source_for",lambda _:None)(c)==MODE:
+                raise HTTPException(422,"Public website research is not delegated or unavailable")
+            return c
         if lang is None or not lang.research_scope:
             if lang and lang.candidate_assessment:
                 raise HTTPException(422,{"reason":"lexical_review_required","assessment":lang.candidate_assessment})
@@ -253,7 +264,7 @@ class Application:
                     "criteria": c,
                     "credit_budget": meta.get("budget"),
                     "effect_kind": "fixture_read_only" if self.source_mode()=="fixture" else "public_source_read",
-                    **({"source_mode":self.source_mode()} if self.source_mode()!="fixture" else {}),
+                    **({"source_mode":self.provider.source_for(c) if hasattr(self.provider,"source_for") else self.source_mode()} if self.source_mode()!="fixture" else {}),
                     **({"execution":"ile_read_only"} if native else {}),
                 }
             },
@@ -790,6 +801,7 @@ class Application:
                 if typed and node.depends_on:
                     raise HTTPException(422,"Research must be sourced independently of report stages")
                 criteria = await self.criteria(user,node.goal,binding+index[node.sub_mission_id],native=native)
+                if "website" in criteria:raise HTTPException(422,"Document research is not yet a verified-report workforce scope")
                 observed[(criteria["category"],criteria["city"],criteria["quantity"])]+=1
                 task["criteria"]=criteria
             elif typed:

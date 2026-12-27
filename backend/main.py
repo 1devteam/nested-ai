@@ -238,6 +238,7 @@ async def health_check(request: Request):
             body["research_source"]=runtime.research_source
             body["source_data_mode"]="fixture" if runtime.research_source=="fixture" else "actual_public_read_only"
             if runtime.provider.public_source:body["public_source_last_read"]=runtime.provider.public_source.status()
+            if getattr(runtime.provider,"website_source",None):body["public_website_last_read"]=runtime.provider.website_source.status()
         return JSONResponse(body,status_code=200 if ready else 503)
     return JSONResponse({"status":"unavailable","mode":"unconfigured",
                          "service":settings.APP_NAME,"version":VERSION,

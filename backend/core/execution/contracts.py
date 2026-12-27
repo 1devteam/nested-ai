@@ -55,6 +55,6 @@ def read_only_effect(payload):
     if payload.get("effect_kind")=="fixture_read_only":
         return not payload.get("source_mode")
     return (payload.get("effect_kind")=="public_source_read"
-            and payload.get("source_mode")=="austin_issued_permits"
+            and payload.get("source_mode") in ("austin_issued_permits","public_website")
             and payload.get("execution") in ("ile_read_only","native_contract")
             and not any(x in payload for x in ("operation","campaign_contract","specialized_contract")))

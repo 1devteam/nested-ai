@@ -85,13 +85,53 @@ def provision(tenant,principal,agent,approver=None,*,research_source="fixture"):
     return {"status":result,"tenant":tenant,"agent":agent,"mode":"paper","scope":"research/report only","real_money":False,
             "research_source":research_source,"model_mode":settings.PAPER_MODEL_MODE}
 
+def delegate_public_website_read(tenant,principal,agent):
+    """Explicit one-time authorization at the existing tenant governance owner.
+
+    Never reinitialize or alter the treasury, actor, historical work or provider
+    receipts. This is a local operator action, not a web endpoint.
+    """
+    if (settings.ENVIRONMENT not in ("development","staging") or settings.DEBUG
+        or settings.CANONICAL_RUNTIME_MODE!="paper" or settings.PAPER_MODEL_MODE!="disabled"
+        or settings.PAPER_RESEARCH_SOURCE!="austin_issued_permits"
+        or not settings.PAPER_PUBLIC_WEBSITE_READ or tenant not in settings.CANONICAL_TENANTS
+        or settings.PAPER_MODEL_NAME or settings.PAPER_MODEL_URL):
+        raise RuntimeError("Explicit restricted public website configuration required")
+    validate_paper_database(host.engine)
+    repo=PostgresRepository(host.engine,None,[tenant])
+    def grant(state):
+        conn=repo._active_connection.get()
+        with Session(bind=conn,join_transaction_mode="rollback_only") as db:
+            GovernanceHooks.lock_authority(db,tenant)
+            org=db.get(Tenant,tenant); user=db.get(User,principal)
+            worker=db.get(Agent,agent); asset=db.get(GovernanceAsset,agent)
+            cfg=(org.settings or {}).get("fixture_governance",{}) if org else {}
+            if (not org or not org.is_active or not user or not user.is_active or user.tenant_id!=tenant
+                or not worker or worker.tenant_id!=tenant or not asset or asset.tenant_id!=tenant
+                or asset.owner_id!=principal or asset.status!=AssetStatus.ACTIVE
+                or cfg.get("actor")!=agent or cfg.get("authorities",{}).get(principal,0)<2
+                or cfg.get("paper_research_source")!="austin_issued_permits"
+                or "public_source_read" not in cfg.get("operations",[])
+                or identity(tenant,"paper:USD") not in state["books"]):return None
+            if cfg.get("paper_public_website_read") is True:return "already-delegated"
+            org.settings={**(org.settings or {}),"fixture_governance":{**cfg,"paper_public_website_read":True}}
+            db.flush()
+            return "delegated"
+    result=repo.transact(grant,scope=("paper",tenant))
+    if result is None:raise RuntimeError("Public website authority is outside this operator's existing tenant scope")
+    return {"status":result,"tenant":tenant,"scope":"public HTTPS homepage service research; no contact, form submission or payment"}
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("--tenant",required=True);p.add_argument("--principal",required=True)
     p.add_argument("--agent",required=True);p.add_argument("--approver");p.add_argument("--confirm-paper-only",action="store_true")
     p.add_argument("--research-source",choices=("fixture","austin_issued_permits"),default="fixture")
     p.add_argument("--confirm-public-read-only",action="store_true")
+    p.add_argument("--delegate-public-website-read",action="store_true")
     a=p.parse_args()
     if not a.confirm_paper_only:p.error("Explicit --confirm-paper-only required")
     if a.research_source!="fixture" and not a.confirm_public_read_only:p.error("Explicit --confirm-public-read-only required")
-    print(json.dumps(provision(a.tenant,a.principal,a.agent,a.approver,research_source=a.research_source)))
+    if a.delegate_public_website_read:
+        if not a.confirm_public_read_only:p.error("Explicit public read-only confirmation required")
+        print(json.dumps(delegate_public_website_read(a.tenant,a.principal,a.agent)))
+    else:print(json.dumps(provision(a.tenant,a.principal,a.agent,a.approver,research_source=a.research_source)))
 if __name__=="__main__":main()

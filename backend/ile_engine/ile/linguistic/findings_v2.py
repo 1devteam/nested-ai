@@ -9,6 +9,7 @@ from typing import Any
 from .findings import Findings, _plain, render_findings
 from .language_cooperation_v4 import CooperationV4
 from .language_cooperation_v3 import ScopedUnderstandingV3
+from .document_scope import DocumentUnderstanding, PURPOSE
 
 
 def render_findings_v2(
@@ -20,6 +21,20 @@ def render_findings_v2(
     evidence references are not proof of distinct companies, and this is not an
     authenticated entity registry. The consumer does not alter shared mechanisms.
     """
+    if isinstance(meaning, DocumentUnderstanding):
+        if meaning.issues or not meaning.document_scope or not isinstance(records, list) or len(records) != 1:
+            return Findings("blocked", (), "Document findings unresolved.")
+        row = records[0]
+        if not isinstance(row, dict) or not all(_plain(row.get(k)) for k in ("id", "name", "website", "category", "evidence")):
+            return Findings("blocked", (), "Document assertion invalid.")
+        try:
+            expected = engine.use("document", meaning.document_scope, "produce", "findings")
+            observed = engine.use("document", (row["website"], row["category"]), "produce", "findings")
+        except ValueError:
+            return Findings("blocked", (), "Document assertion unresolved.")
+        if expected != observed or row["evidence"] != meaning.document_scope[0]:
+            return Findings("blocked", (), "Document different from requested source.")
+        return Findings("complete", (row["id"],), "Supplied homepage assertion: " + row["name"])
     if not isinstance(records, list) or len(records) > 200:
         return render_findings(engine, meaning, records)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)

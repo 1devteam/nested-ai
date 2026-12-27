@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     PAPER_GATEWAY_CREDENTIAL_FILE: str = ""
     PAPER_RESEARCH_SOURCE: str = Field(default="fixture",pattern="^(fixture|austin_issued_permits)$")
     PAPER_PUBLIC_SOURCE_PROXY: str = ""
+    PAPER_PUBLIC_WEBSITE_READ: bool = False
     PAPER_MODEL_MODE: str = Field(default="configured",pattern="^(configured|disabled)$")
     PAPER_MODEL_URL: str = ""
     PAPER_MODEL_NAME: str = ""

@@ -54,6 +54,30 @@ def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principa
         return getattr(reader,"profile",None)!="configured-paper" and artifact.get("ok") is True
     c = payload["criteria"]
     ids = artifact.get("ids")
+    if c.get("website"):
+        from datetime import datetime,timezone,timedelta
+        from .public_source import PublicWebsite
+        from backend.ile_engine.ile.linguistic.document_scope import MODE
+        if (not PublicWebsite.supports(c) or not getattr(reader,"website_source",None)
+                or payload.get("source_mode")!=MODE or payload.get("execution")!="ile_read_only"
+                or artifact.get("ok") is not True or artifact.get("no_contact") is not True
+                or artifact.get("source_mode")!=MODE or artifact.get("execution")!="ile_read_only"
+                or artifact.get("website")!=c["website"] or artifact.get("category")!=c["category"]
+                or artifact.get("capability")!=c["capability"] or artifact.get("source_exhaustive") is not False
+                or artifact.get("real_income_verified") is not False
+                or not isinstance(ids,list) or len(ids)!=1 or not isinstance(ids[0],str)
+                or not ids[0].startswith("website:")):return False
+        try:
+            at=datetime.fromisoformat(artifact["source_observed_at"])
+            if at.utcoffset()!=timedelta(0) or at>datetime.now(timezone.utc)+timedelta(seconds=5):return False
+            row=reader.record(tenant,ids[0])
+            if not row or row["website"]!=c["website"] or row["category"]!=c["category"]:return False
+            observed=[{field:row[field] for field in ("id","name","category","website","evidence")}]
+            assertions=[row["source_assertion"]]
+            return (artifact.get("records")==observed and artifact.get("records_digest")==fingerprint(observed)
+                    and artifact.get("source_assertions")==assertions
+                    and artifact.get("source_assertions_digest")==fingerprint(assertions))
+        except (ValueError,TypeError,KeyError,AttributeError):return False
     if (
         artifact.get("ok") is not True
         or not isinstance(ids, list)

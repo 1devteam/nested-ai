@@ -59,11 +59,12 @@ class ScopedRestrictions(Restrictions):
     """Extend the existing reversible restriction contract with a target."""
 
     def convert(self, value: str | tuple[str, str], direction: str) -> str | tuple[str, str]:
-        additional={"no_message":"Do not send messages","no_record_write":"Do not modify records"}
+        additional={"no_message":"Do not send messages","no_record_write":"Do not modify records","no_form_submit":"Do not submit forms"}
         if direction=="interpret" and isinstance(value,str):
             for key,phrase in additional.items():
                 if value in (phrase.casefold(),phrase.casefold().replace("do not","don't",1)):
                     return key,"anyone"
+            if value in ("do not submit any forms","don't submit any forms"):return "no_form_submit","anyone"
             if value=="no contact":return "no_contact","anyone"
         if direction=="produce":
             if isinstance(value,tuple) and len(value)==2 and value[0] in additional and value[1]=="anyone":

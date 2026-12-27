@@ -12,6 +12,7 @@ import re
 from .english_support import EnglishSupport, SupportedCooperation, WordObservation
 from .language_cooperation import Quantities
 from .linguistic_resources import ResourceSnapshot
+from .document_scope import DocumentScope, DocumentUnderstanding
 
 
 class StrictQuantities(Quantities):
@@ -36,6 +37,7 @@ class ReconciledCooperation(SupportedCooperation):
             "quantities",
             "geography",
             "restrictions",
+            "document",
             "support",
             "_sealed",
             "_bindings",
@@ -45,6 +47,7 @@ class ReconciledCooperation(SupportedCooperation):
     def __init__(self, snapshot: ResourceSnapshot, support: EnglishSupport | None) -> None:
         super().__init__(snapshot, support)
         self.quantities = StrictQuantities(snapshot.number_words)
+        self.document = DocumentScope()
         self._sealed = True
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -82,6 +85,52 @@ class ReconciledCooperation(SupportedCooperation):
                         yield from parts
                         continue
             yield clause
+
+    def interpret(self, source):
+        # A document has a typed locator, not a geographic objective. Dispatch
+        # through this same cooperation/trace and shared restriction owner.
+        if not isinstance(source, str) or "https://" not in source.casefold():
+            return super().interpret(source)
+        if len(source) > 500:
+            return DocumentUnderstanding(str(source), (), ("invalid_input",))
+        units = [u.strip().rstrip(".") for u in re.split(r"(?<=\.)\s+|;", source.casefold().strip()) if u.strip()]
+        try:
+            target = self.use("document", units[0], "interpret", "digest")
+        except (ValueError, IndexError):
+            return DocumentUnderstanding(source, (), ("unresolved_document_objective",))
+        restrictions = set()
+        for unit in units[1:]:
+            pieces = [unit]
+            negative = re.fullmatch(r"(do not|don't) (.+)", unit)
+            if negative and " or " in negative[2]:
+                pieces = [negative[1] + " " + part for part in negative[2].split(" or ")]
+            for piece in pieces:
+                try:
+                    key, whom = self.use("restrictions", piece, "interpret", "digest")
+                    if whom != "anyone": raise ValueError("unresolved target")
+                    restrictions.add(key)
+                except ValueError:
+                    return DocumentUnderstanding(source, (), ("unresolved_document_restriction",),
+                                                 tuple(sorted(restrictions)), target)
+        return DocumentUnderstanding(source, (), (), tuple(sorted(restrictions)), target)
+
+    def produce(self, meaning, consumer="work"):
+        if not isinstance(meaning, DocumentUnderstanding):
+            return super().produce(meaning, consumer)
+        if meaning.issues or not meaning.document_scope:
+            return None
+        try:
+            parts = [self.use("document", meaning.document_scope, "produce", consumer) + "."]
+            parts += [self.use("restrictions", (r, "anyone"), "produce", consumer) + "."
+                      for r in meaning.global_restrictions]
+            return " ".join(parts)
+        except ValueError:
+            return None
+
+    def reconstruct(self, meaning):
+        if isinstance(meaning, DocumentUnderstanding):
+            return self.produce(meaning, "scope_summary") or "Document scope unresolved."
+        return super().reconstruct(meaning)
 
     def inspect_text(self, text: str, consumer: str) -> tuple[WordObservation, ...]:
         """Record expected advisory runtime failure without changing meaning."""

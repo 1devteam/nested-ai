@@ -42,6 +42,7 @@ export default function OverviewPage() {
   const runtime = useQuery({ queryKey: ['canonical-health'], queryFn: health.check, refetchInterval: 5000 });
   const observed = runtime.isError ? undefined : runtime.data;
   const source = observed?.public_source_last_read;
+  const website = observed?.public_website_last_read;
   type Status = { label: string; detail: string; status: string; variant: 'active'|'pending'|'error'|'inactive'|'info' };
   const systemStatus: Status[] = [
     { label: 'Canonical runtime', detail: observed?.mode ?? 'No observed response',
@@ -55,6 +56,7 @@ export default function OverviewPage() {
       variant: observed?.source_data_mode ? 'info' : 'pending' },
     { label: 'Last public-source read', detail: source?.at ?? 'No source observation recorded',
       status: source?.status ?? 'Not checked', variant: source?.status === 'observed' ? 'active' : source?.status === 'unavailable' ? 'error' : 'pending' },
+    ...(website ? [{label:'Public homepage research',detail:website.url ?? 'Delegated; no website read yet',status:website.status ?? 'Not checked',variant: (website.status === 'observed' ? 'active' : website.status === 'unavailable' ? 'error' : 'info') as Status['variant']}] : []),
     { label: 'Actual income', detail: observed?.mode === 'paper' ? 'Paper book only; no real money' : 'Requires separate evidence',
       status: observed?.real_income_verified === true ? 'Verified' : 'Not verified',
       variant: observed?.real_income_verified === true ? 'active' : 'inactive' },

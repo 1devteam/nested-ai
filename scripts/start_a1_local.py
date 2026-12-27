@@ -83,6 +83,7 @@ def app_env(state, *, configured):
         "PAPER_GATEWAY_CREDENTIAL_FILE": str(STATE / "runtime-credentials.json"),
         "PAPER_MODEL_MODE": "disabled", "PAPER_MODEL_NAME": "", "PAPER_MODEL_URL": "",
         "PAPER_RESEARCH_SOURCE": SOURCE,
+        "PAPER_PUBLIC_WEBSITE_READ": "true" if state.get("public_web_research") else "false",
         "PAPER_PUBLIC_SOURCE_PROXY": os.environ.get("NESTED_A1_PUBLIC_SOURCE_PROXY", ""),
         "PAPER_WORK_LEASE_SECONDS": "60",
     }
@@ -341,6 +342,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native-services", action="store_true",
                         help="Launch private PostgreSQL and NATS processes, without Docker")
+    parser.add_argument("--allow-public-web-research", action="store_true",
+                        help="Explicitly delegate read-only public HTTPS homepage research once")
     args = parser.parse_args()
     if args.native_services:
         STATE = ROOT / ".a1-local-native"
@@ -390,6 +393,15 @@ def main():
                     ], cwd=ROOT, env=app_env(state, configured=True), check=True)
                     state["configured"] = True
                     save_private(state_file, state)
+                if args.allow_public_web_research:
+                    grant_state=state | {"public_web_research":True}
+                    subprocess.run([sys.executable,"-m","scripts.provision_paper",
+                        "--tenant",state["tenant"],"--principal",state["principal"],
+                        "--agent","paper-actor","--confirm-paper-only","--research-source",SOURCE,
+                        "--confirm-public-read-only","--delegate-public-website-read"],
+                        cwd=ROOT,env=app_env(grant_state,configured=True),check=True)
+                    state=grant_state
+                    save_private(state_file,state)
                 # Read existing private configuration on restart. Never reseed data.
                 for name in ("gateway-credentials.json", "runtime-credentials.json"):
                     if read_private(STATE / name) != {state["tenant"]: state["gateway_key"]}:

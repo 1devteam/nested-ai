@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # Actual research effect is strictly read-only, more restrictive than any
 # accepted contact sub-prohibition. Source restrictions stay in the directive.
 CONTACT_RESTRICTIONS=frozenset(("no_contact","no_call","no_email","no_message"))
-READ_ONLY_RESTRICTIONS=CONTACT_RESTRICTIONS | {"no_record_write"}
+READ_ONLY_RESTRICTIONS=CONTACT_RESTRICTIONS | {"no_record_write","no_form_submit"}
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,7 @@ class WorkLanguage:
     research_scope: tuple[str, str, int] | None = None
     research_objectives: tuple[tuple[str, str, int, str], ...] = ()
     candidate_assessment: dict | None = None
+    document_scope: tuple[str, str] | None = None
 
     def prompt_context(self) -> str:
         """Supplement the unchanged host input only when ILE resolved its scope."""
@@ -213,6 +214,9 @@ def interpret_for_work(
             generation_binding,
             scope,
             tuple(objectives),
+            document_scope=(getattr(meaning,"document_scope",None) if directive and not meaning.issues
+                and set(meaning.global_restrictions) <= READ_ONLY_RESTRICTIONS
+                and consumer in ("scale02_ingress","scale_work") else None),
         )
     finally:
         if support is not None:

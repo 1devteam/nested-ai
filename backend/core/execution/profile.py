@@ -169,7 +169,12 @@ def compose_paper(settings):
     if source_mode!="fixture":
         from .public_source import AustinPermits
         source=AustinPermits(settings.PAPER_PUBLIC_SOURCE_PROXY)
-    gateway=PaperGateway(settings.PAPER_GATEWAY_URL,settings.PAPER_GATEWAY_CREDENTIAL_FILE,tenants,public_source=source)
+    website=None
+    if getattr(settings,"PAPER_PUBLIC_WEBSITE_READ",False):
+        if not disabled or not source:raise RuntimeError("Public website research requires model-disabled public profile")
+        from .public_source import PublicWebsite
+        website=PublicWebsite()
+    gateway=PaperGateway(settings.PAPER_GATEWAY_URL,settings.PAPER_GATEWAY_CREDENTIAL_FILE,tenants,public_source=source,website_source=website)
     models=LLMService(settings,paper_model=None if disabled else settings.PAPER_MODEL_NAME,
         paper_url=None if disabled else settings.PAPER_MODEL_URL,paper_disabled=disabled)
     repo=PostgresRepository(host.engine,gateway,tenants,now=0)
@@ -240,7 +245,8 @@ def compose_paper(settings):
                     raise RuntimeError("Explicit existing paper tenant required")
                 config=org.settings["fixture_governance"]
                 if (config.get("paper_research_source","fixture")!=source_mode or
-                    (source and "public_source_read" not in config.get("operations",[]))):
+                    (source and "public_source_read" not in config.get("operations",[]))
+                    or (website and config.get("paper_public_website_read") is not True)):
                     raise RuntimeError("Explicit tenant research source delegation required")
             state=repo.tenant_snapshot(t)
             if identity(t,"paper:USD") not in state["books"]:raise RuntimeError("Explicit existing paper treasury required")

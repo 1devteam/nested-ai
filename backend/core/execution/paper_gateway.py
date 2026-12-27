@@ -33,10 +33,11 @@ class PaperGateway:
     profile="configured-paper"
     MAX_RESPONSE=2_000_000
 
-    def __init__(self,url,credential_file,tenants,*,public_source=None):
+    def __init__(self,url,credential_file,tenants,*,public_source=None,website_source=None):
         self.url=loopback_origin(url)
         self.path=Path(credential_file)
         self.public_source=public_source
+        self.website_source=website_source
         self.source_mode=public_source.mode if public_source else "fixture"
         self.tenants=frozenset(tenants)
         if not self.tenants:raise ValueError("Explicit paper tenant scope required")
@@ -46,12 +47,21 @@ class PaperGateway:
     def close(self):
         self.client.close()
         if self.public_source:self.public_source.close()
+        if self.website_source:self.website_source.close()
+
+    def source_for(self,criteria):
+        if isinstance(criteria,dict) and "website" in criteria:
+            return self.website_source.mode if self.website_source and self.website_source.supports(criteria) else None
+        if self.public_source:return self.source_mode if self.public_source.supports(criteria) else None
+        return self.source_mode
 
     def supports_research(self,criteria):
-        return self.public_source.supports(criteria) if self.public_source else True
+        return self.source_for(criteria) is not None
 
     def research_records(self,t,criteria,limit):
         if t not in self.tenants:raise PaperUnavailable("Paper tenant unavailable")
+        if self.website_source and self.source_for(criteria)==self.website_source.mode:
+            return self.website_source.discover(t,criteria,limit)
         if self.public_source:return self.public_source.discover(t,criteria,limit)
         return [r for r in self.records(t) if (r["category"],r["city"])==(criteria["category"],criteria["city"])][:limit]
 
@@ -109,6 +119,9 @@ class PaperGateway:
     def read(self,t,rid):return self._receipt(self._call("read",t,rid),t,rid=rid)
     def artifact(self,t,rid):return self._call("artifact",t,rid)
     def record(self,t,rid):
+        if self.website_source and isinstance(rid,str) and rid.startswith("website:"):
+            if t not in self.tenants:raise PaperUnavailable("Paper tenant unavailable")
+            return self.website_source.record(t,rid)
         if self.public_source:
             if t not in self.tenants:raise PaperUnavailable("Paper tenant unavailable")
             return self.public_source.record(t,rid)
@@ -136,7 +149,7 @@ class PaperGateway:
     def issue(self,t,p,command,generation,effect,payload,result,cost=0,outcome="SUCCESS"):
         if self.public_source:
             from .contracts import read_only_effect
-            if effect!="work" or payload.get("source_mode")!=self.source_mode or not read_only_effect(payload):
+            if (effect!="work" or payload.get("source_mode")!=(self.source_for(payload.get("criteria")) if payload.get("execution")=="ile_read_only" else self.source_mode) or not read_only_effect(payload)):
                 raise PaperUnavailable("Only scoped read-only paper receipts in public source profile")
         value=self._call("issue",t,p,command,generation,effect,payload,result,cost,outcome)
         receipt=self._receipt(value,t,command=command,effect=effect)
