@@ -8,7 +8,6 @@ Date: 2026-02-27
 Built with Pride for Obex Blackvault
 """
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel
@@ -24,11 +23,15 @@ from backend.agents.compliance.policy_engine import (
     ActionType,
     get_policy_manager,
 )
-from backend.agents.compliance.policy_evaluator import (
-    EvaluationContext,
-    get_policy_evaluator,
-)
-from backend.agents.registry.asset_registry import get_registry
+
+from backend.api.routes.auth import get_current_user
+from backend.database.session import SessionLocal
+from backend.database.governance_models import GovernancePolicy
+from backend.database.repositories.policy_repository import PolicyRepository
+from backend.database.repositories.audit_repository import AuditRepository
+from backend.agents.integration.governance_hooks import GovernanceHooks
+from backend.core.execution.profile import require_runtime
+from backend.core.execution.identity import fingerprint
 
 
 router = APIRouter(prefix="/api/v1/policies", tags=["policies"])
@@ -138,17 +141,6 @@ def _convert_action_request(req: PolicyActionRequest) -> PolicyAction:
 # ============================================================================
 # Policy Management Endpoints
 # ============================================================================
-
-
-from backend.api.routes.auth import get_current_user
-from backend.database.session import SessionLocal
-from backend.database.models import Tenant
-from backend.database.governance_models import GovernancePolicy, PolicyStatus as DBStatus
-from backend.database.repositories.policy_repository import PolicyRepository
-from backend.database.repositories.audit_repository import AuditRepository
-from backend.agents.integration.governance_hooks import GovernanceHooks
-from backend.core.execution.profile import require_runtime
-from backend.core.execution.identity import fingerprint
 
 
 def _authority(db, user, minimum=1):

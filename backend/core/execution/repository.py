@@ -8,9 +8,10 @@ one tenant and writes deltas. Complete snapshots belong to the observer only.
 from __future__ import annotations
 from copy import deepcopy
 from contextlib import closing
-import json, sqlite3
+import json
+import sqlite3
 from pathlib import Path
-from .lifecycle import Repository, canonical, identity
+from .lifecycle import Repository, canonical
 
 TABLES = (
     "commands",
@@ -110,19 +111,25 @@ class SQLiteCandidate(Repository):
                 raise ValueError("storage model mismatch")
             if mode == "aggregate":
                 c.execute(
-                    "CREATE TABLE IF NOT EXISTS whole (id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL)"
+                    "CREATE TABLE IF NOT EXISTS whole (id INTEGER PRIMARY KEY "
+                    "CHECK(id=1),body TEXT NOT NULL)"
                 )
                 c.execute("INSERT OR IGNORE INTO whole VALUES(1,?)", (canonical(empty()),))
             else:
                 c.execute(
-                    "CREATE TABLE IF NOT EXISTS records (tenant TEXT NOT NULL,bucket TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(bucket,id))"
+                    "CREATE TABLE IF NOT EXISTS records (tenant TEXT NOT NULL,bucket TEXT "
+                    "NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(bucket,id))"
                 )
                 c.execute("CREATE INDEX IF NOT EXISTS ix_records_tenant ON records(tenant,bucket)")
                 c.execute(
-                    "CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON records BEGIN SELECT RAISE(ABORT,'append history'); END"
+                    "CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON records BEGIN "
+                    "SELECT RAISE(ABORT,'append history'); END"
                 )
                 c.execute(
-                    "CREATE TRIGGER IF NOT EXISTS no_immutable_update BEFORE UPDATE ON records WHEN OLD.bucket NOT IN ('commands','effects','schedules','reservations') OR OLD.tenant!=NEW.tenant OR OLD.bucket!=NEW.bucket OR OLD.id!=NEW.id BEGIN SELECT RAISE(ABORT,'immutable history'); END"
+                    "CREATE TRIGGER IF NOT EXISTS no_immutable_update BEFORE UPDATE ON "
+                    "records WHEN OLD.bucket NOT IN ('commands','effects','schedules','rese"
+                    "rvations') OR OLD.tenant!=NEW.tenant OR OLD.bucket!=NEW.bucket OR "
+                    "OLD.id!=NEW.id BEGIN SELECT RAISE(ABORT,'immutable history'); END"
                 )
             c.commit()
 

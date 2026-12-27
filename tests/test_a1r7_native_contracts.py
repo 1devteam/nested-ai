@@ -11,6 +11,9 @@ from backend.integrations.llm.llm_service import LLMService
 from backend.config.settings import Settings
 
 
+pytestmark = pytest.mark.unit
+
+
 @pytest.mark.parametrize(
     "text,scope,restriction",
     [

@@ -14,20 +14,17 @@ Design:
 Built with Pride for Obex Blackvault
 """
 
-import uuid
 import asyncio
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from backend.core.logging_config import get_logger, LoggerMixin
 from backend.database.models import ScheduledJob
-from backend.ile_engine.language import MissionLanguageInput
 
 logger = get_logger(__name__)
 

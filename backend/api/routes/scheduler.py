@@ -27,9 +27,10 @@ from typing import Any, Dict, List, Optional
 from backend.api.routes.auth import get_current_user
 from backend.core.logging_config import get_logger
 
+from backend.core.execution.profile import current, token, conflict
+
 logger = get_logger(__name__)
 
-from backend.core.execution.profile import current, token, conflict
 
 router = APIRouter(prefix="/api/v1/scheduler", tags=["scheduler"])
 

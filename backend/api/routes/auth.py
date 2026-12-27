@@ -43,7 +43,10 @@ class UserRegister(BaseModel):
     )
     tenant_id: Optional[str] = Field(
         None,
-        description="Reserved for operator-provisioned membership; public registration creates a new tenant.",
+        description=(
+            "Reserved for operator-provisioned membership; public registration creates a "
+            "new tenant."
+        ),
     )
 
     def get_name(self) -> str:
@@ -425,7 +428,7 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
     except HTTPException:
         # Re-raise HTTP exceptions
         raise
-    except Exception as e:
+    except Exception:
         # Log unexpected errors and return 401
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

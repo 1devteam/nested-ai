@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from collections import deque
-from typing import Any
 
 from .lifecycle import Admission, Grant, Lifecycle, Repository, fingerprint, identity
 

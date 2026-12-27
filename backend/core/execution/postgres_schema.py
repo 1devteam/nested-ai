@@ -16,12 +16,11 @@ DDL = (
         id text NOT NULL, body jsonb NOT NULL,
         PRIMARY KEY (tenant,bucket,id), UNIQUE(bucket,id)
     )""",
-    """CREATE TABLE execution_delivery_acks (
-        tenant varchar(50) NOT NULL, bucket text NOT NULL DEFAULT 'events' CHECK(bucket='events'),
-        event_id text NOT NULL, stream text NOT NULL, sequence bigint NOT NULL CHECK(sequence>0),
-        PRIMARY KEY(tenant,event_id),
-        FOREIGN KEY (tenant,bucket,event_id) REFERENCES execution_records(tenant,bucket,id) ON DELETE RESTRICT
-    )""",
+    "CREATE TABLE execution_delivery_acks (\n        tenant varchar(50) NOT NULL, bucket "
+    "text NOT NULL DEFAULT 'events' CHECK(bucket='events'),\n        event_id text NOT "
+    "NULL, stream text NOT NULL, sequence bigint NOT NULL CHECK(sequence>0),\n        "
+    "PRIMARY KEY(tenant,event_id),\n        FOREIGN KEY (tenant,bucket,event_id) "
+    "REFERENCES execution_records(tenant,bucket,id) ON DELETE RESTRICT\n    )",
     """CREATE FUNCTION execution_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
         IF TG_OP='DELETE' THEN RAISE EXCEPTION 'execution history cannot be deleted'; END IF;

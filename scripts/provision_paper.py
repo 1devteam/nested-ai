@@ -85,7 +85,7 @@ def provision(tenant,principal,agent,approver=None,*,research_source="fixture"):
     return {"status":result,"tenant":tenant,"agent":agent,"mode":"paper","scope":"research/report only","real_money":False,
             "research_source":research_source,"model_mode":settings.PAPER_MODEL_MODE}
 
-def delegate_public_website_read(tenant,principal,agent):
+def delegate_public_website_read(tenant,principal,agent,*,documents=False):
     """Explicit one-time authorization at the existing tenant governance owner.
 
     Never reinitialize or alter the treasury, actor, historical work or provider
@@ -94,7 +94,8 @@ def delegate_public_website_read(tenant,principal,agent):
     if (settings.ENVIRONMENT not in ("development","staging") or settings.DEBUG
         or settings.CANONICAL_RUNTIME_MODE!="paper" or settings.PAPER_MODEL_MODE!="disabled"
         or settings.PAPER_RESEARCH_SOURCE!="austin_issued_permits"
-        or not settings.PAPER_PUBLIC_WEBSITE_READ or tenant not in settings.CANONICAL_TENANTS
+        or not settings.PAPER_PUBLIC_WEBSITE_READ or (documents and not settings.PAPER_PUBLIC_DOCUMENT_READ)
+        or tenant not in settings.CANONICAL_TENANTS
         or settings.PAPER_MODEL_NAME or settings.PAPER_MODEL_URL):
         raise RuntimeError("Explicit restricted public website configuration required")
     validate_paper_database(host.engine)
@@ -113,13 +114,16 @@ def delegate_public_website_read(tenant,principal,agent):
                 or cfg.get("paper_research_source")!="austin_issued_permits"
                 or "public_source_read" not in cfg.get("operations",[])
                 or identity(tenant,"paper:USD") not in state["books"]):return None
-            if cfg.get("paper_public_website_read") is True:return "already-delegated"
-            org.settings={**(org.settings or {}),"fixture_governance":{**cfg,"paper_public_website_read":True}}
+            extension={"paper_public_website_read":True}
+            if documents:extension["paper_public_document_read"]=True
+            if all(cfg.get(k) is True for k in extension):return "already-delegated"
+            org.settings={**(org.settings or {}),"fixture_governance":{**cfg,**extension}}
             db.flush()
             return "delegated"
     result=repo.transact(grant,scope=("paper",tenant))
     if result is None:raise RuntimeError("Public website authority is outside this operator's existing tenant scope")
-    return {"status":result,"tenant":tenant,"scope":"public HTTPS homepage service research; no contact, form submission or payment"}
+    scope = "public HTTPS document text and homepage service research" if documents else "public HTTPS homepage service research"
+    return {"status":result,"tenant":tenant,"scope":scope+"; no contact, form submission or payment"}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--tenant",required=True);p.add_argument("--principal",required=True)
@@ -127,11 +131,12 @@ def main():
     p.add_argument("--research-source",choices=("fixture","austin_issued_permits"),default="fixture")
     p.add_argument("--confirm-public-read-only",action="store_true")
     p.add_argument("--delegate-public-website-read",action="store_true")
+    p.add_argument("--delegate-public-document-read",action="store_true")
     a=p.parse_args()
     if not a.confirm_paper_only:p.error("Explicit --confirm-paper-only required")
     if a.research_source!="fixture" and not a.confirm_public_read_only:p.error("Explicit --confirm-public-read-only required")
-    if a.delegate_public_website_read:
+    if a.delegate_public_website_read or a.delegate_public_document_read:
         if not a.confirm_public_read_only:p.error("Explicit public read-only confirmation required")
-        print(json.dumps(delegate_public_website_read(a.tenant,a.principal,a.agent)))
+        print(json.dumps(delegate_public_website_read(a.tenant,a.principal,a.agent,documents=a.delegate_public_document_read)))
     else:print(json.dumps(provision(a.tenant,a.principal,a.agent,a.approver,research_source=a.research_source)))
 if __name__=="__main__":main()

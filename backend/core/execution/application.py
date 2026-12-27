@@ -3,7 +3,6 @@ the command event stream and scan-based delivery are recoverable projections.
 External provider and model bindings are supplied by the simulation composition root.
 """
 
-from copy import deepcopy
 from datetime import datetime, timezone
 import asyncio
 from .identity import fingerprint, identity
@@ -11,7 +10,6 @@ from .lifecycle import Admission, Grant, Lifecycle, Scheduling
 from .workforce import Workforce
 from .work_adapter import execute_existing_mission
 from backend.ile_engine.language import prepare_work_language
-from backend.economy.treasury.paper import PaperTreasury
 from backend.observation.verified_outcome import VerifiedOutcomeObserver
 from .profile import conflict
 from .contracts import read_only_effect
@@ -289,13 +287,13 @@ class Application:
             goal, consumer="scale02_ingress", tenant_id=t, operation_id=operation
         )
         if lang and lang.document_scope:
-            from backend.ile_engine.ile.linguistic.document_scope import PURPOSE, MODE
+            from backend.ile_engine.ile.linguistic.document_scope import PURPOSES, MODE
 
             website, purpose = lang.document_scope
             c = {"website": website, "category": purpose, "quantity": 1, "capability": "researcher"}
             if (
                 not native
-                or purpose != PURPOSE
+                or purpose not in PURPOSES
                 or not getattr(self.provider, "source_for", lambda _: None)(c) == MODE
             ):
                 raise HTTPException(422, "Public website research is not delegated or unavailable")
@@ -869,7 +867,8 @@ class Application:
             if not self.life.reject_result(key, worker, generation):
                 return False
         if effect == "compensate" and payload.get("operation") == REMOVE:
-            # Existing saga/lifecycle verifies original outcome and independent removal before release.
+            # Existing saga/lifecycle verifies original outcome and independent removal before
+            # release.
             self.life.finalize_cancel(payload["source"], t, p)
         try:
             await self.observer.observe(t, key)
@@ -1171,8 +1170,10 @@ class Application:
                 pipeline,
                 language_context=language.prompt_context()
                 + (
-                    "\nVerified report: researchers have no dependencies; analyst depends on every researcher; "
-                    "writer depends on analyst; reviewer depends on writer. For downstream steps use exactly "
+                    "\nVerified report: researchers have no dependencies; analyst depends "
+                    "on every researcher; "
+                    "writer depends on analyst; reviewer depends on writer. For downstream "
+                    "steps use exactly "
                     "'Analyze verified predecessor research.', 'Draft verified evidence report.', "
                     "'Review verified evidence report.' Respect no contact or publication."
                     if typed

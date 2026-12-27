@@ -8,6 +8,9 @@ import os
 import pytest
 
 
+pytestmark = pytest.mark.unit
+
+
 class Reader:
     profile = "configured-paper"
 

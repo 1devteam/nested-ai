@@ -12,7 +12,7 @@ from backend.database.session import get_db
 from sqlalchemy.orm import Session
 from backend.api.routes import performance
 from backend.core.execution.profile import require_runtime
-from backend.meta_learning import get_tracker, get_engine, MissionOutcome, OutcomeType
+from backend.meta_learning import get_tracker, get_engine
 from backend.integrations.observability.prometheus_metrics import get_metrics
 
 router = APIRouter(prefix="/api/v1/meta-learning", tags=["meta-learning"])
@@ -148,7 +148,8 @@ async def auto_optimize_agent(agent_id: str):
     require_runtime()
     raise HTTPException(
         409,
-        "Only independently verified ILE observations and authorized activation may affect learning",
+        "Only independently verified ILE observations and authorized activation may affect "
+        "learning",
     )
 
 
@@ -274,7 +275,8 @@ async def record_mission_outcome(outcome: dict):
     require_runtime()
     raise HTTPException(
         409,
-        "Only independently verified ILE observations and authorized activation may affect learning",
+        "Only independently verified ILE observations and authorized activation may affect "
+        "learning",
     )
 
 
@@ -283,7 +285,8 @@ async def clear_performance_data():
     require_runtime()
     raise HTTPException(
         409,
-        "Only independently verified ILE observations and authorized activation may affect learning",
+        "Only independently verified ILE observations and authorized activation may affect "
+        "learning",
     )
 
 

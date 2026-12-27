@@ -2,7 +2,8 @@
 The immutable occurrence is the decision record; there is no second queue or ledger.
 """
 
-import json, asyncio
+import json
+import asyncio
 from fastapi import HTTPException
 from .identity import fingerprint, identity
 from .commercial_application import CommercialApplication
@@ -60,7 +61,8 @@ def validate_policy(request, payload):
     ):
         raise HTTPException(
             422,
-            "Explicit bounded fixture market, goals, total/per-offer cap and nominal interval required",
+            "Explicit bounded fixture market, goals, total/per-offer cap and nominal "
+            "interval required",
         )
     if "portfolio_version" in policy and (
         type(policy["portfolio_version"]) is not int

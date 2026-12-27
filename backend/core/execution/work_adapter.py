@@ -240,7 +240,8 @@ async def execute_report_stage(executor, tenant, command, principal, payload):
 
 
 async def execute_specialty(executor, tenant, command, payload):
-    import asyncio, uuid
+    import asyncio
+    import uuid
     from .artifacts import numeric_artifact, code_artifact, finance_artifact
     from backend.agents.integration.governance_hooks import governance_hooks
 

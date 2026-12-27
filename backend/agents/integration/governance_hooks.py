@@ -360,8 +360,6 @@ class GovernanceHooks:
         from backend.agents.registry.asset_registry import AIAsset, AssetType as MemoryType
         from backend.database.models import Agent
         from backend.database.governance_models import (
-            GovernanceApproval,
-            GovernanceAuditEvent,
             AssetStatus,
             ComplianceStatus,
         )
@@ -542,9 +540,14 @@ class GovernanceHooks:
         if marker or operation == "public_source_read":
             if marker == "public_website":
                 from backend.core.execution.public_source import PublicWebsite
+                from backend.ile_engine.ile.linguistic.document_scope import DOCUMENT
 
                 source_ok = (
                     cfg.get("paper_public_website_read") is True
+                    and (
+                        (payload.get("criteria") or {}).get("category") != DOCUMENT
+                        or cfg.get("paper_public_document_read") is True
+                    )
                     and cfg.get("paper_research_source") == "austin_issued_permits"
                     and operation == "public_source_read"
                     and read_only_effect(payload)

@@ -14,6 +14,9 @@ from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 
+from backend.api.routes.auth import get_current_user
+from backend.core.execution.profile import require_runtime
+
 
 router = APIRouter(prefix="/api/v1/approval", tags=["approval"])
 
@@ -73,10 +76,6 @@ class ApprovalListResponse(BaseModel):
 
 
 # API Endpoints
-
-
-from backend.api.routes.auth import get_current_user
-from backend.core.execution.profile import require_runtime
 
 
 def approval_owner():

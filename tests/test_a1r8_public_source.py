@@ -1,6 +1,7 @@
 """Controlled structural/transport negatives, not live-source histories."""
 
-import httpx, pytest
+import httpx
+import pytest
 from datetime import datetime, timezone, timedelta
 from copy import deepcopy
 from backend.core.execution.public_source import AustinPermits, MODE, URL, FIELDS
@@ -9,6 +10,9 @@ from backend.core.execution.acceptance import evaluate_work
 from backend.core.execution.identity import fingerprint
 from backend.core.execution.application import Application
 from backend.core.execution.contracts import read_only_effect
+
+
+pytestmark = pytest.mark.unit
 
 BASE = {
     "permit_number": "2026-000123 MP",
@@ -52,7 +56,7 @@ def test_fixed_get_independent_readback_no_fallback():
         assert all(x.url.params["$select"] == ",".join(FIELDS) for x in calls)
         assert "description" in calls[0].url.params["$where"]
         assert "permit_number=" in calls[1].url.params["$where"]
-        assert s.record("t", "austin-permit:2026-000123 MP' OR 1=1") == None
+        assert s.record("t", "austin-permit:2026-000123 MP' OR 1=1") is None
         with pytest.raises(PaperUnavailable):
             s.discover("t", SCOPE | {"city": "Dallas"})
         assert len(calls) == 2

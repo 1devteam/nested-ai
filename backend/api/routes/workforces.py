@@ -29,12 +29,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.api.routes.auth import get_current_user
-from backend.database import get_db, SessionLocal
+from backend.database import get_db
 from backend.database.models import Agent, Workforce, WorkforceMember
+
+from backend.core.execution.profile import current, token
 
 logger = logging.getLogger(__name__)
 
-from backend.core.execution.profile import current, token
 
 router = APIRouter(prefix="/api/v1/workforces", tags=["workforces"])
 

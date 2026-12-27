@@ -6,7 +6,10 @@ This adapter does not synthesize facts, grant permission or persist business sta
 
 from pathlib import Path
 from urllib.parse import urlsplit
-import json, re, stat, os
+import json
+import re
+import stat
+import os
 import httpx
 from .contracts import ProviderReceipt
 from .identity import fingerprint
@@ -64,7 +67,7 @@ class PaperGateway:
         if isinstance(criteria, dict) and "website" in criteria:
             return (
                 self.website_source.mode
-                if self.website_source and self.website_source.supports(criteria)
+                if self.website_source and self.website_source.allows(criteria)
                 else None
             )
         if self.public_source:
@@ -79,6 +82,8 @@ class PaperGateway:
             raise PaperUnavailable("Paper tenant unavailable")
         if self.website_source and self.source_for(criteria) == self.website_source.mode:
             return self.website_source.discover(t, criteria, limit)
+        if isinstance(criteria, dict) and "website" in criteria:
+            raise PaperUnavailable("Public document scope not enabled")
         if self.public_source:
             return self.public_source.discover(t, criteria, limit)
         return [
