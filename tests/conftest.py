@@ -48,15 +48,46 @@ def test_settings():
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
-    """
-    Synchronous test client for FastAPI
+def isolated_host_database(tmp_path, event_loop):
+    """Real host ORM contracts in a fresh local DB, never a developer's database."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from backend.database import session as database_session
+    from backend.database.base import Base
+    from backend.database.models import Tenant
+    from backend.ile_engine import models as ile_models  # noqa: F401
 
-    Usage:
-        def test_health(client):
-            response = client.get("/health")
-            assert response.status_code == 200
-    """
+    path = tmp_path / "api.sqlite"
+    sync = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    asynchronous = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    original_sync = database_session.SessionLocal.kw["bind"]
+    original_async = database_session.AsyncSessionLocal.kw["bind"]
+    database_session.SessionLocal.configure(bind=sync)
+    database_session.AsyncSessionLocal.configure(bind=asynchronous)
+    try:
+        Base.metadata.create_all(sync)
+        with database_session.SessionLocal.begin() as session:
+            session.add_all(
+                [
+                    Tenant(id="test_tenant", name="Fixture", slug="test-tenant"),
+                    Tenant(id="test_tenant_e2e", name="Fixture 2", slug="test-tenant-e2e"),
+                ]
+            )
+        yield database_session.AsyncSessionLocal
+    finally:
+        database_session.SessionLocal.configure(bind=original_sync)
+        database_session.AsyncSessionLocal.configure(bind=original_async)
+        sync.dispose()
+        event_loop.run_until_complete(asynchronous.dispose())
+
+
+@pytest.fixture
+def client(isolated_host_database, monkeypatch) -> Generator[TestClient, None, None]:
+    """API fixture exercising real app lifespan with an isolated host DB."""
+    from backend.integrations.mcp.server_registry import get_mcp_server_registry
+
+    # Use the existing in-process bridge. Separate MCP tests exercise real subprocesses.
+    monkeypatch.setattr(get_mcp_server_registry(), "get_enabled", lambda: [])
     with TestClient(app) as test_client:
         yield test_client
 

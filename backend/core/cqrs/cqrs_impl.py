@@ -592,7 +592,9 @@ class MissionReadModel(ReadModel):
 
     async def get_by_id(self, mission_id: str) -> Optional[Dict[str, Any]]:
         """Return mission state for *mission_id*, or ``None`` if not found."""
-        if mission_id in self._cache:
+        if mission_id in self._cache and not (
+            mission_id.startswith("mission_") and len(mission_id) == 40
+        ):
             return self._cache[mission_id]
         events = await self.event_store.get_events(mission_id)
         if not events:

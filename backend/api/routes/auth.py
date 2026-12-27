@@ -42,7 +42,8 @@ class UserRegister(BaseModel):
         None, min_length=1, description="User full name (alias for name)"
     )
     tenant_id: Optional[str] = Field(
-        None, description="Tenant ID (optional, will create if not provided)"
+        None,
+        description="Reserved for operator-provisioned membership; public registration creates a new tenant.",
     )
 
     def get_name(self) -> str:
@@ -125,12 +126,15 @@ def create_access_token(user_id: str, tenant_id: str, email: str = "") -> tuple[
 
 def create_refresh_token(user_id: str, tenant_id: str) -> tuple[str, datetime]:
     """Create JWT refresh token"""
+    import uuid
+
     expires_at = datetime.utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {
         "user_id": user_id,
         "tenant_id": tenant_id,
         "exp": expires_at,
         "type": "refresh",
+        "jti": str(uuid.uuid4()),
     }
     token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return token, expires_at
@@ -177,7 +181,7 @@ async def get_current_user(
     token = credentials.credentials
     token_data = verify_token(token)
 
-    if not token_data:
+    if not token_data or token_data.get("type") != "access":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -189,13 +193,31 @@ async def get_current_user(
         db.query(Token).filter(Token.token == token, Token.revoked == False).first()  # noqa: E712
     )
 
-    if not db_token:
+    if (
+        not db_token
+        or db_token.token_type != "access"
+        or db_token.user_id != token_data.get("user_id")
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has been revoked or does not exist",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
+    principal = (
+        db.query(User)
+        .filter(
+            User.id == db_token.user_id,
+            User.tenant_id == token_data.get("tenant_id"),
+            User.is_active.is_(True),
+        )
+        .first()
+    )
+    if principal is None or not principal.tenant.is_active:
+        raise HTTPException(
+            401,
+            "Inactive or inconsistent principal",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return {"user_id": token_data["user_id"], "tenant_id": token_data["tenant_id"]}
 
 
@@ -222,18 +244,21 @@ async def register(user_data: UserRegister, db: Session = Depends(get_db)):
     # Get name from either field
     user_name = user_data.get_name()
 
-    # Create tenant if not provided
-    tenant_id = user_data.tenant_id
-    if not tenant_id:
-        tenant_id = f"tenant_{uuid.uuid4().hex[:12]}"
-        tenant = Tenant(
-            id=tenant_id,
-            name=f"{user_name}'s Organization",
-            slug=f"org-{uuid.uuid4().hex[:8]}",
-            created_at=datetime.utcnow(),
-            settings={},
+    # Public registration creates an isolated tenant. Possession of an
+    # existing tenant ID is not an invitation or authorization to join it.
+    if user_data.tenant_id is not None:
+        raise HTTPException(
+            status_code=403, detail="Tenant membership requires explicit operator provisioning"
         )
-        db.add(tenant)
+    tenant_id = f"tenant_{uuid.uuid4().hex[:12]}"
+    tenant = Tenant(
+        id=tenant_id,
+        name=f"{user_name}'s Organization",
+        slug=f"org-{uuid.uuid4().hex[:8]}",
+        created_at=datetime.utcnow(),
+        settings={},
+    )
+    db.add(tenant)
 
     # Create user
     user_id = f"user_{uuid.uuid4().hex[:12]}"
@@ -271,7 +296,12 @@ async def login(credentials: UserLogin, db: Session = Depends(get_db)):
 
     # Find user
     user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(credentials.password, user.password_hash):
+    if (
+        not user
+        or not user.is_active
+        or not user.tenant.is_active
+        or not verify_password(credentials.password, user.password_hash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         )
@@ -345,10 +375,15 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
                 Token.token_type == "refresh",
                 Token.revoked == False,  # noqa: E712
             )
+            .with_for_update()
             .first()
         )
 
-        if not db_token:
+        if (
+            not db_token
+            or db_token.user_id != token_data.get("user_id")
+            or db_token.expires_at <= datetime.utcnow()
+        ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has been revoked or does not exist",
@@ -358,8 +393,14 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
         user_id = token_data["user_id"]
         tenant_id = token_data["tenant_id"]
         # Fetch user email from DB to include in new access token payload
-        user_obj = db.query(User).filter(User.id == user_id).first()
-        user_email = user_obj.email if user_obj else ""
+        user_obj = (
+            db.query(User)
+            .filter(User.id == user_id, User.tenant_id == tenant_id, User.is_active.is_(True))
+            .first()
+        )
+        if not user_obj or not user_obj.tenant.is_active:
+            raise HTTPException(401, "Inactive or inconsistent principal")
+        user_email = user_obj.email
         access_token, access_expires = create_access_token(user_id, tenant_id, user_email)
 
         # Store new access token
@@ -388,7 +429,7 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
         # Log unexpected errors and return 401
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token refresh failed: {str(e)}",
+            detail="Token refresh failed",
         )
 
 
@@ -397,20 +438,46 @@ async def logout(
     current_user: dict = Depends(get_current_user),
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
+    refresh_data: Optional[TokenRefresh] = None,
 ):
-    """
-    User logout
+    """Revoke this access token and the supplied matching refresh token.
 
-    Revokes the current access token.
+    Older clients may omit the refresh token; never revoke another principal's
+    credential or every session as a side effect of one browser logout.
     """
     token = credentials.credentials
-
-    # Revoke token in database
-    db_token = db.query(Token).filter(Token.token == token).first()
-    if db_token:
-        db_token.revoked = True
-        db.commit()
-
+    if refresh_data is not None:
+        claims = verify_token(refresh_data.refresh_token)
+        if (
+            claims
+            and claims.get("type") == "refresh"
+            and claims.get("user_id") == current_user["user_id"]
+            and claims.get("tenant_id") == current_user["tenant_id"]
+        ):
+            refresh = (
+                db.query(Token)
+                .filter(
+                    Token.token == refresh_data.refresh_token,
+                    Token.user_id == current_user["user_id"],
+                    Token.token_type == "refresh",
+                )
+                .with_for_update()
+                .first()
+            )
+            if refresh:
+                refresh.revoked = True
+    access = (
+        db.query(Token)
+        .filter(
+            Token.token == token,
+            Token.user_id == current_user["user_id"],
+            Token.token_type == "access",
+        )
+        .first()
+    )
+    if access:
+        access.revoked = True
+    db.commit()
     return None
 
 

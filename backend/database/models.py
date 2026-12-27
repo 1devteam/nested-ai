@@ -513,7 +513,8 @@ class Deal(Base):
     Deals are created when an Opportunity moves to ``closed_won``.
     They track the actual revenue, payment status, and any recurring value.
 
-    This is the financial ground truth for the revenue dashboard.
+    Historical commercial domain record; independently reconciled receipts and the
+    canonical treasury, not the paid flag, establish financial truth.
     """
 
     __tablename__ = "deals"

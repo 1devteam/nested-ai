@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import re
+from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 from backend.agents.tools.base import BaseTool, ToolCategory
@@ -55,8 +56,8 @@ class SearchMemoryTool(BaseTool):
     """
 
     def __init__(self) -> None:
-        self._cache: Dict[str, Dict[str, Any]] = {}
-        self._order: List[str] = []
+        self._cache: Dict[tuple[str, int], Dict[str, Any]] = {}
+        self._order: List[tuple[str, int]] = []
         self._inner = WebSearchTool()
 
     # ------------------------------------------------------------------
@@ -96,16 +97,16 @@ class SearchMemoryTool(BaseTool):
 
         Args:
             query: The search query string.
-            max_results: Maximum number of results (ignored for cache hits).
+            max_results: Maximum number of results, part of the cache identity.
 
         Returns:
             Standard search result dict, with an additional ``cached`` bool.
         """
-        key = _normalise(query)
+        key = (_normalise(query), max_results)
 
         if key in self._cache:
             logger.debug("search_memory: cache hit for query=%r", query)
-            cached = dict(self._cache[key])
+            cached = deepcopy(self._cache[key])
             cached["cached"] = True
             cached["cache_note"] = (
                 "This query was already run. "
@@ -117,7 +118,7 @@ class SearchMemoryTool(BaseTool):
         result["cached"] = False
 
         # Store in cache regardless of success so we do not retry failed queries
-        self._cache[key] = result
+        self._cache[key] = deepcopy(result)
         self._order.append(key)
         logger.debug("search_memory: cached query=%r (total=%d)", query, len(self._cache))
         return result
@@ -126,19 +127,23 @@ class SearchMemoryTool(BaseTool):
     # Inspection helpers (useful for tests and mission reporting)
     # ------------------------------------------------------------------
 
+    def new_session(self) -> SearchMemoryTool:
+        """The registered descriptor is not a shared cache; create fresh mission state."""
+        return SearchMemoryTool()
+
     def cache_size(self) -> int:
         """Return the number of unique queries cached in this session."""
         return len(self._cache)
 
     def cached_queries(self) -> List[str]:
         """Return the list of cached queries in insertion order."""
-        return list(self._order)
+        return [query for query, _ in self._order]
 
     def clear(self) -> None:
         """Clear the cache (useful between missions in long-running processes)."""
         self._cache.clear()
         self._order.clear()
 
-    def get_cached(self, query: str) -> Optional[Dict[str, Any]]:
+    def get_cached(self, query: str, max_results: int = 5) -> Optional[Dict[str, Any]]:
         """Return the cached result for *query*, or None if not cached."""
-        return self._cache.get(_normalise(query))
+        return deepcopy(self._cache.get((_normalise(query), max_results)))

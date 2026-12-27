@@ -136,8 +136,17 @@ class GovernanceAsset(Base):
     # Primary identification
     id = Column(String(50), primary_key=True, index=True)
     name = Column(String(255), nullable=False)
-    asset_type = Column(SQLEnum(AssetType), nullable=False, index=True)
-    status = Column(SQLEnum(AssetStatus), nullable=False, index=True, default=AssetStatus.ACTIVE)
+    asset_type = Column(
+        SQLEnum(AssetType, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+    )
+    status = Column(
+        SQLEnum(AssetStatus, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+        default=AssetStatus.ACTIVE,
+    )
 
     # Ownership & tenant
     owner_id = Column(String(50), nullable=False, index=True)
@@ -153,9 +162,17 @@ class GovernanceAsset(Base):
     dependencies = Column(JSON, default=list, nullable=False)  # List of asset IDs
 
     # Risk & compliance
-    risk_tier = Column(SQLEnum(RiskTier), nullable=True, index=True)
+    risk_tier = Column(
+        SQLEnum(RiskTier, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=True,
+        index=True,
+    )
     risk_score = Column(Float, nullable=True)
-    compliance_status = Column(SQLEnum(ComplianceStatus), nullable=True, index=True)
+    compliance_status = Column(
+        SQLEnum(ComplianceStatus, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=True,
+        index=True,
+    )
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
@@ -231,7 +248,11 @@ class GovernanceRiskScore(Base):
     asset_id = Column(String(50), ForeignKey("governance_assets.id"), nullable=False, index=True)
 
     # Risk assessment
-    tier = Column(SQLEnum(RiskTier), nullable=False, index=True)
+    tier = Column(
+        SQLEnum(RiskTier, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+    )
     score = Column(Float, nullable=False)
     factors = Column(JSON, default=dict, nullable=False)  # Risk factors breakdown
 
@@ -257,7 +278,12 @@ class GovernancePolicy(Base):
     description = Column(Text, nullable=True)
 
     # Policy configuration
-    status = Column(SQLEnum(PolicyStatus), nullable=False, index=True, default=PolicyStatus.DRAFT)
+    status = Column(
+        SQLEnum(PolicyStatus, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+        default=PolicyStatus.DRAFT,
+    )
     priority = Column(Integer, nullable=False, default=0, index=True)  # Higher = more important
     applies_to = Column(JSON, default=list, nullable=False)  # List of asset types or IDs
 
@@ -391,9 +417,13 @@ class GovernanceApproval(Base):
     requested_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     # Approval requirements
-    required_authority = Column(SQLEnum(AuthorityLevel), nullable=False, index=True)
+    required_authority = Column(
+        SQLEnum(AuthorityLevel, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+    )
     status = Column(
-        SQLEnum(ApprovalStatus),
+        SQLEnum(ApprovalStatus, values_callable=lambda cls: [member.value for member in cls]),
         nullable=False,
         index=True,
         default=ApprovalStatus.PENDING,
@@ -407,7 +437,10 @@ class GovernanceApproval(Base):
 
     # Context
     context = Column(JSON, default=dict, nullable=False)
-    risk_tier = Column(SQLEnum(RiskTier), nullable=False)
+    risk_tier = Column(
+        SQLEnum(RiskTier, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+    )
 
     # Expiration
     expires_at = Column(DateTime, nullable=True)
@@ -446,7 +479,11 @@ class GovernanceComplianceFinding(Base):
     check_type = Column(
         String(50), nullable=False, index=True
     )  # policy, regulatory, security, etc.
-    status = Column(SQLEnum(ComplianceStatus), nullable=False, index=True)
+    status = Column(
+        SQLEnum(ComplianceStatus, values_callable=lambda cls: [member.value for member in cls]),
+        nullable=False,
+        index=True,
+    )
     severity = Column(String(20), nullable=False)  # low, medium, high, critical
 
     # Finding data

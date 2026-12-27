@@ -1,62 +1,25 @@
 # Nested AI
 
-**Restored OmniPath V6.6 codebase · 1DevTeam**
+**An artificial enterprise under development · 1DevTeam**
 
-Nested AI is the current repository name for the OmniPath multi-agent platform. The recovered codebase reports **version 6.6.0** in `VERSION`. Earlier names such as OmniPath and Citadel remain in source identifiers, deployment resources, and historical documents; those names do not imply separate running systems.
+Nested repurposes the recovered OmniPath multi-agent codebase into an organization that can understand objectives, identify feasible work, allocate limited resources, execute authorized work, observe actual outcomes and improve its subsequent decisions. The goal is a self-financing enterprise with persistent organizational intelligence, not simply a collection of agents or a wrapper around an LLM.
 
-## What is in the repository
+## Where development stands
 
-- A FastAPI backend with agent, mission, governance, economy, scheduling, and integration modules.
-- PostgreSQL models, Redis integration, NATS messaging, event-sourcing/CQRS components, and saga orchestration.
-- Docker Compose configurations for staging and production, Kubernetes manifests, and monitoring configuration.
-- Tests and GitHub Actions workflows for CI and automatic versioning.
+The A1 R8 realization includes the native ILE integration and selected canonical runtime. It supports model-disabled, actual read-only City of Austin permit research, independently verified reports and durable learning, with an isolated paper book. Live customer contact, publishing, payments and unrestricted production are not qualified or enabled.
 
-**Implementation is not deployment proof.** The presence of a module, manifest, or test does not establish that a live service or end-to-end mission has been verified. In particular, the V6.6 mission API schedules execution using FastAPI background tasks; it is not documented here as a durable, independently recoverable mission worker.
+## Start on a separate Ubuntu / WSL machine
 
-## Recovery baseline
+Python 3.12 with venv support and Node.js/npm are required. Choose either Docker Engine with Compose or native PostgreSQL and NATS (no Docker Desktop required). Use a fresh checkout with no existing .env. See [A1 local startup](docs/A1-LOCAL-STARTUP.md) for the isolated ports, prerequisites, first mission, and stop/restart behavior. See [paper runtime](docs/A1-PAPER-RUNTIME.md) for the underlying operational contract.
 
-The restored V6.6 source commit is `10b80b695cbe9189f763870b7cc9ad81d103051e`. CI repairs were applied in `dbf32ef188eb32188425c71fd634d37c1a20a2fc`. The original recovered state remains on `recovery/hetzner-v6.6-staging`; the pre-rollback history is retained on `archive/pre-v6.6-rollback-main-2026-11-21`.
+Start with the [living project specification](PROJECT_SPEC.md) for historical architecture and baseline qualifications. [Architecture](docs/ARCHITECTURE.md) explains the shared mechanisms. Historical scale documentation is not a current deployment guide.
 
-See [recovery and verification status](docs/RECOVERY_STATUS.md) before relying on historical claims. Follow the [full readiness plan](docs/READINESS_PLAN.md) for the November 21–22 operational gates and subsequent development phases.
+## Documentation and contributions
 
-## Start locally
+- [Documentation index](docs/README.md)
+- [Historical archive](docs/archive/README.md)
+- [Contribution practices](CONTRIBUTING.md)
 
-Prerequisites: Git, Docker with the Compose plugin, and deployment credentials.
+Every selected simulation checkpoint must reconcile the project specification, changed architectural owners/contracts, and progression conditions before the next scale. Record actual evidence, superseded decisions, and open boundaries; do not equate simulated work or fixture receipts with production readiness or earnings.
 
-```bash
-git clone https://github.com/1devteam/nested-ai.git
-cd nested-ai
-cp .env.example .env
-```
-
-Set strong, unique secrets in `.env` and review the selected Compose file before starting services. **Do not deploy the development defaults unchanged.** The staging configuration requires additional credentials (including database, Redis, NATS, Grafana, and application secrets) and assumes an externally provisioned TLS/Nginx environment.
-
-```bash
-docker compose -f docker-compose.staging.yml config
-docker compose -f docker-compose.staging.yml up --build -d
-docker compose -f docker-compose.staging.yml ps
-```
-
-This is a configuration and launch procedure, **not** a claim that the stack has been successfully deployed or smoke-tested. See [deployment runbook](docs/ops_runbooks/01-deployment.md) for the historical procedure and [recovery status](docs/RECOVERY_STATUS.md) for current cautions.
-
-## Development and testing
-
-Use a Python 3.11 environment with the dependencies in `requirements.txt`.
-
-```bash
-python -m pip install -r requirements.txt
-./run_tests.sh --unit-only
-./run_tests.sh --integration-only
-```
-
-Integration tests may require running services and credentials. See [testing guide](docs/TESTING_GUIDE.md). The GitHub workflows are `.github/workflows/tests.yml` and `.github/workflows/auto-version.yml`. Do not interpret a successful lint check as end-to-end runtime verification.
-
-## Documentation
-
-Start with the [documentation index](docs/README.md), including the [architecture history](docs/ARCHITECTURE.md), [developer guide](docs/developer_guide/README.md), [user guide](docs/user_guide/README.md), and [operations runbooks](docs/ops_runbooks/README.md). Older version-specific documents are retained as historical design records, not automatically as current operational truth.
-
-## Security and licensing
-
-Never commit `.env`, API keys, tokens, or production credentials. Review authentication, authorization, network exposure, and service configuration before deployment.
-
-The existing repository documentation describes the project as **proprietary**; no open-source license grant is asserted here.
+The existing repository documentation describes the project as proprietary; no open-source license grant is asserted here.

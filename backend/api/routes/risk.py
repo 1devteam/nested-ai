@@ -124,6 +124,33 @@ class MitigationStrategyResponse(BaseModel):
 # ============================================================================
 
 
+from fastapi import Depends
+from backend.api.routes.auth import get_current_user
+from backend.api.routes.approval import approval_action, approval_owner
+
+
+def _risk_approval(row):
+    meta = row["metadata"]
+    return {
+        "request_id": row["id"],
+        "asset_id": row["agent_id"],
+        "operation": row["tool_name"],
+        "requester_id": meta["requested_by"],
+        "risk_tier": meta["risk_tier"],
+        "risk_score": meta["risk_score"] or 0.0,
+        "state": row["status"],
+        "created_at": row["requested_at"],
+        "required_approver_level": meta["required_authority"],
+        "approver_id": row["approved_by"],
+        "approved_at": row["approved_at"],
+        "rejection_reason": meta["rejection_reason"],
+        "escalation_reason": None,
+        "justification": row["reason"],
+        "notes": None,
+        "expires_at": row["expires_at"],
+    }
+
+
 @router.post("/assets/{asset_id}/calculate", response_model=RiskScoreResponse)
 async def calculate_risk_score(asset_id: str):
     """
@@ -243,232 +270,75 @@ async def recalculate_all_scores():
 
 
 @router.post("/approvals", response_model=ApprovalRequestResponse)
-async def create_approval_request(request: ApprovalRequestCreate):
-    """
-    Create an approval request for a high-risk operation.
-
-    The system automatically determines the required approval level based on
-    the asset's risk tier.
-
-    Returns:
-        Created approval request
-    """
-    try:
-        workflow = get_approval_workflow()
-        approval_request = workflow.create_approval_request(
-            asset_id=request.asset_id,
-            operation=request.operation,
-            requester_id=request.requester_id,
-            justification=request.justification,
-        )
-
-        return ApprovalRequestResponse(**approval_request.to_dict())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error creating approval request: {str(e)}")
+async def create_approval_request(
+    request: ApprovalRequestCreate, user: dict = Depends(get_current_user)
+):
+    approval_owner()
+    raise HTTPException(409, "Approval originates from a scoped work proposal")
 
 
 @router.get("/approvals/{request_id}", response_model=ApprovalRequestResponse)
-async def get_approval_request(request_id: str):
-    """
-    Get approval request by ID.
-
-    Returns:
-        Approval request details
-    """
-    try:
-        workflow = get_approval_workflow()
-        request = workflow.get_request(request_id)
-
-        if not request:
-            raise HTTPException(status_code=404, detail=f"Approval request {request_id} not found")
-
-        return ApprovalRequestResponse(**request.to_dict())
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving approval request: {str(e)}")
+async def get_approval_request(request_id: str, user: dict = Depends(get_current_user)):
+    return _risk_approval(approval_action(user, request_id))
 
 
 @router.get("/approvals", response_model=List[ApprovalRequestResponse])
 async def get_pending_approvals(
     approver_level: Optional[int] = Query(None, description="Filter by authority level"),
+    user: dict = Depends(get_current_user),
 ):
-    """
-    Get pending approval requests.
-
-    Optionally filter by approver authority level.
-
-    Returns:
-        List of pending approval requests
-    """
-    try:
-        workflow = get_approval_workflow()
-
-        authority = AuthorityLevel(approver_level) if approver_level is not None else None
-        requests = workflow.get_pending_requests(approver_level=authority)
-
-        return [ApprovalRequestResponse(**req.to_dict()) for req in requests]
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving pending approvals: {str(e)}")
+    rows = approval_owner().scoped_approvals(user["tenant_id"], user["user_id"], "pending")
+    if rows is None:
+        raise HTTPException(403, "Approval scope unavailable")
+    return [_risk_approval(r) for r in rows]
 
 
 @router.post("/approvals/{request_id}/approve", response_model=ApprovalRequestResponse)
-async def approve_request(request_id: str, action: ApprovalAction):
-    """
-    Approve an approval request.
-
-    Returns:
-        Updated approval request
-    """
-    try:
-        workflow = get_approval_workflow()
-
-        success = workflow.approve_request(
-            request_id=request_id,
-            approver_id=action.approver_id,
-            notes=action.notes,
-        )
-
-        if not success:
-            raise HTTPException(status_code=400, detail="Failed to approve request")
-
-        request = workflow.get_request(request_id)
-        return ApprovalRequestResponse(**request.to_dict())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error approving request: {str(e)}")
+async def approve_request(
+    request_id: str, action: ApprovalAction, user: dict = Depends(get_current_user)
+):
+    return _risk_approval(approval_action(user, request_id, "approve", action.approver_id))
 
 
 @router.post("/approvals/{request_id}/reject", response_model=ApprovalRequestResponse)
-async def reject_request(request_id: str, action: ApprovalAction):
-    """
-    Reject an approval request.
-
-    Returns:
-        Updated approval request
-    """
-    try:
-        workflow = get_approval_workflow()
-
-        if not action.reason:
-            raise HTTPException(status_code=400, detail="Rejection reason is required")
-
-        success = workflow.reject_request(
-            request_id=request_id,
-            approver_id=action.approver_id,
-            reason=action.reason,
-        )
-
-        if not success:
-            raise HTTPException(status_code=400, detail="Failed to reject request")
-
-        request = workflow.get_request(request_id)
-        return ApprovalRequestResponse(**request.to_dict())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error rejecting request: {str(e)}")
+async def reject_request(
+    request_id: str, action: ApprovalAction, user: dict = Depends(get_current_user)
+):
+    return _risk_approval(
+        approval_action(user, request_id, "reject", action.approver_id, action.reason)
+    )
 
 
 @router.post("/approvals/{request_id}/escalate", response_model=ApprovalRequestResponse)
-async def escalate_request(request_id: str, escalation: EscalationRequest):
-    """
-    Escalate an approval request to higher authority.
-
-    Returns:
-        Updated approval request
-    """
-    try:
-        workflow = get_approval_workflow()
-
-        success = workflow.escalate_request(
-            request_id=request_id,
-            escalated_by=escalation.escalated_by,
-            reason=escalation.reason,
-        )
-
-        if not success:
-            raise HTTPException(status_code=400, detail="Failed to escalate request")
-
-        request = workflow.get_request(request_id)
-        return ApprovalRequestResponse(**request.to_dict())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error escalating request: {str(e)}")
+async def escalate_request(
+    request_id: str, escalation: EscalationRequest, user: dict = Depends(get_current_user)
+):
+    approval_owner()
+    raise HTTPException(409, "A new risk requirement must be evaluated through the exact proposal")
 
 
 @router.get("/approvals/asset/{asset_id}/history", response_model=List[ApprovalRequestResponse])
-async def get_approval_history(asset_id: str):
-    """
-    Get approval history for an asset.
-
-    Returns:
-        List of all approval requests for the asset
-    """
-    try:
-        workflow = get_approval_workflow()
-        requests = workflow.get_approval_history(asset_id)
-
-        return [ApprovalRequestResponse(**req.to_dict()) for req in requests]
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving approval history: {str(e)}")
+async def get_approval_history(asset_id: str, user: dict = Depends(get_current_user)):
+    rows = approval_owner().scoped_approvals(user["tenant_id"], user["user_id"], asset_id=asset_id)
+    if rows is None:
+        raise HTTPException(403, "Approval scope unavailable")
+    return [_risk_approval(r) for r in rows]
 
 
 @router.get("/approvals/check/{asset_id}", response_model=dict)
 async def check_approval_required(
-    asset_id: str, operation: str = Query(..., description="Operation")
+    asset_id: str,
+    operation: str = Query(..., description="Operation"),
+    user: dict = Depends(get_current_user),
 ):
-    """
-    Check if approval is required for an operation.
-
-    Returns:
-        Dictionary with required flag and risk tier
-    """
-    try:
-        workflow = get_approval_workflow()
-        required, tier = workflow.check_approval_required(asset_id, operation)
-
-        return {
-            "required": required,
-            "risk_tier": tier.value if tier else None,
-        }
-    except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error checking approval requirement: {str(e)}"
-        )
+    approval_owner()
+    raise HTTPException(422, "Approval requires an exact canonical operation")
 
 
 @router.post("/approvals/{request_id}/execute", response_model=ApprovalRequestResponse)
-async def mark_executed(request_id: str):
-    """
-    Mark an approved request as executed.
-
-    Returns:
-        Updated approval request
-    """
-    try:
-        workflow = get_approval_workflow()
-
-        success = workflow.mark_executed(request_id)
-        if not success:
-            raise HTTPException(status_code=400, detail="Failed to mark as executed")
-
-        request = workflow.get_request(request_id)
-        return ApprovalRequestResponse(**request.to_dict())
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error marking as executed: {str(e)}")
+async def mark_executed(request_id: str, user: dict = Depends(get_current_user)):
+    approval_owner()
+    raise HTTPException(409, "Execution requires canonical worker and independent evidence")
 
 
 # ============================================================================

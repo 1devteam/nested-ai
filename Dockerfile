@@ -22,6 +22,7 @@ WORKDIR /app
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y \
     postgresql-client \
+    libhunspell-1.7-0 \
     curl \
     && rm -rf /var/lib/apt/lists/*
 

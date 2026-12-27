@@ -55,6 +55,7 @@ class EvaluationContext:
 
     # Additional metadata
     metadata: Dict[str, Any] = field(default_factory=dict)
+    persisted_risk: Optional[Dict[str, Any]] = None
 
 
 # ============================================================================
@@ -131,26 +132,22 @@ class PolicyEvaluator:
         self._registry = get_registry()
         self._risk_engine = get_risk_scoring_engine()
 
-        # Evaluation cache (5-minute TTL)
+        # Retain cache-clear compatibility; decisions are no longer cached.
         self._eval_cache: Dict[str, tuple[PolicyEvaluationResult, datetime]] = {}
-        self._cache_ttl_seconds = 300
 
         self._initialized = True
 
-    def evaluate(self, context: EvaluationContext) -> PolicyEvaluationResult:
-        """Evaluate all applicable policies for the given context."""
-        # Check cache
-        cache_key = self._get_cache_key(context)
-        if cache_key in self._eval_cache:
-            result, cached_at = self._eval_cache[cache_key]
-            if (datetime.utcnow() - cached_at).total_seconds() < self._cache_ttl_seconds:
-                return result
+    def evaluate(self, context: EvaluationContext, *, policies=None) -> PolicyEvaluationResult:
+        """One evaluator for native definitions and scoped durable policy snapshots.
 
-        # Get applicable policies
-        policies = self._policy_manager.list_policies(
-            status=PolicyStatus.ACTIVE,
-            applies_to=context.asset.asset_type.value,
-        )
+        An authorization is never a cached result: data, policy, principal and
+        risk can change between two invocations of the same named operation.
+        """
+        if policies is None:
+            policies = self._policy_manager.list_policies(
+                status=PolicyStatus.ACTIVE,
+                applies_to=context.asset.asset_type.value,
+            )
 
         result = PolicyEvaluationResult(
             allowed=True,
@@ -171,9 +168,6 @@ class PolicyEvaluator:
                 # Update policy enforcement stats
                 policy.enforcement_count += 1
                 policy.last_enforced_at = datetime.utcnow()
-
-        # Cache result
-        self._eval_cache[cache_key] = (result, datetime.utcnow())
 
         return result
 
@@ -269,11 +263,15 @@ class PolicyEvaluator:
             return context.asset.owner
 
         elif condition.condition_type == ConditionType.RISK_SCORE:
-            score = self._risk_engine.get_risk_score(context.asset.asset_id)
+            if context.persisted_risk is not None:
+                return context.persisted_risk["score"]
+            score = self._risk_engine.get_score(context.asset.asset_id)
             return score.score if score else 0
 
         elif condition.condition_type == ConditionType.RISK_TIER:
-            score = self._risk_engine.get_risk_score(context.asset.asset_id)
+            if context.persisted_risk is not None:
+                return context.persisted_risk["tier"]
+            score = self._risk_engine.get_score(context.asset.asset_id)
             return score.tier.value if score else "MINIMAL"
 
         elif condition.condition_type == ConditionType.USER_ROLE:
@@ -296,6 +294,8 @@ class PolicyEvaluator:
 
         elif condition.condition_type == ConditionType.METADATA_FIELD:
             # Field is like "metadata.location" or just "location"
+            if condition.field.startswith("operation."):
+                return context.metadata.get(condition.field[len("operation.") :])
             if condition.field.startswith("metadata."):
                 field_name = condition.field[9:]  # Remove "metadata."
                 return context.asset.metadata.get(field_name)
@@ -409,9 +409,9 @@ class PolicyEvaluator:
 
             elif action.action_type == ActionType.REQUIRE_APPROVAL:
                 result.requires_approval = True
-                result.min_authority_level = action.parameters.get(
-                    "min_authority_level",
-                    3,
+                result.min_authority_level = max(
+                    result.min_authority_level or 0,
+                    action.parameters.get("min_authority_level", 3),
                 )
                 result.approval_reason = action.parameters.get(
                     "reason",

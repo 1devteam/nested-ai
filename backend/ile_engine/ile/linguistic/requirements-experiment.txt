@@ -1,0 +1,2 @@
+# Tested dependency for the experimental Ed25519 qualification boundary.
+cryptography==46.0.4

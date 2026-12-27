@@ -19,6 +19,8 @@ import type { Lead, Opportunity, Deal, LeadStatus, OpportunityStatus } from '../
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
+const formatCents = (n:number) => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2}).format(n/100);
+
 function fmt(n?: number): string {
   if (n === undefined || n === null) return '—';
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
@@ -230,25 +232,25 @@ export default function RevenuePage() {
   }, [qc]);
 
   // Data queries
-  const { data: dash, isLoading: dashLoading } = useQuery({
+  const { data: dash, isLoading: dashLoading, isError: dashError } = useQuery({
     queryKey: ['revenue', 'dashboard'],
     queryFn: revenue.dashboard,
     refetchInterval: 30_000,
   });
 
-  const { data: leadsData, isLoading: leadsLoading } = useQuery({
+  const { data: leadsData, isLoading: leadsLoading, isError: leadsError } = useQuery({
     queryKey: ['revenue', 'leads', leadFilter],
     queryFn: () => revenue.listLeads({ status: leadFilter || undefined, limit: 50 }),
     refetchInterval: 15_000,
   });
 
-  const { data: pipelineData, isLoading: pipelineLoading } = useQuery({
+  const { data: pipelineData, isLoading: pipelineLoading, isError: pipelineError } = useQuery({
     queryKey: ['revenue', 'pipeline'],
     queryFn: () => revenue.pipeline({ limit: 50 }),
     refetchInterval: 15_000,
   });
 
-  const { data: dealsData, isLoading: dealsLoading } = useQuery({
+  const { data: dealsData, isLoading: dealsLoading, isError: dealsError } = useQuery({
     queryKey: ['revenue', 'deals'],
     queryFn: () => revenue.listDeals({ limit: 50 }),
     refetchInterval: 15_000,
@@ -276,7 +278,7 @@ export default function RevenuePage() {
     >
       {/* KPI Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, marginBottom: 24 }}>
-        {dashLoading ? (
+        {dashError ? <div role="alert" style={{color:"var(--danger)"}}>Enterprise dashboard unavailable or unauthorized. Current figures are not verified.</div> : dashLoading ? (
           Array.from({ length: 6 }).map((_, i) => (
             <div key={i} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 90 }}>
               <Spinner />
@@ -288,18 +290,40 @@ export default function RevenuePage() {
             <StatCard label="Qualified"         value={dash?.qualified_leads ?? 0}
               delta={dash?.total_leads ? `${Math.round((dash.qualified_leads / dash.total_leads) * 100)}% rate` : undefined}
               deltaDir="neutral" />
-            <StatCard label="Pipeline Value"    value={fmt(dash?.total_pipeline_value)} progressVariant="accent"
-              progress={dash?.total_pipeline_value ? Math.min(100, (dash.total_pipeline_value / 500000) * 100) : 0} />
+            <StatCard label="Pipeline Value"    value={fmt(dash?.pipeline_value)} progressVariant="accent"
+              progress={dash?.pipeline_value ? Math.min(100, (dash.pipeline_value / 500000) * 100) : 0} />
             <StatCard label="Proposals Sent"    value={dash?.proposals_sent ?? 0} />
             <StatCard label="Deals Closed"      value={dash?.deals_closed ?? 0} />
-            <StatCard label="Total Revenue"     value={fmt(dash?.total_revenue)}
-              delta={dash?.conversion_rate ? `${pct(dash.conversion_rate)} conv.` : undefined}
-              deltaDir={dash?.conversion_rate && dash.conversion_rate > 0.2 ? 'up' : 'neutral'}
-              progressVariant="success"
-              progress={dash?.total_revenue ? Math.min(100, (dash.total_revenue / 100000) * 100) : 0} />
+            <StatCard label="Simulated earned revenue" value={dash?.paper ? fmt(dash.paper.tenant_recognized_revenue_cents/100) : 'Not available'}
+              delta="Real income not verified" deltaDir="neutral" />
           </>
         )}
       </div>
+
+      {!dashError && dash?.enterprise && <Card style={{marginBottom:20}}>
+        <h2 style={{fontSize:16}}>{dash.enterprise.purpose}</h2>
+        <p style={{fontSize:12,color:'var(--text-2)'}}>Paper simulation • real income not verified. Decisions and financial facts are read from canonical scoped records.</p>
+        {dash.paper && <div style={{display:'flex',flexWrap:'wrap',gap:14,marginBottom:12,fontSize:13}}>
+          <span>Fixture earnings: {formatCents(dash.paper.tenant_recognized_revenue_cents)}</span>
+          <span>Fixture expense: {dash.paper.tenant_expense_cents===undefined?'Not reported':formatCents(dash.paper.tenant_expense_cents)}</span>
+          <span>Net contribution: {dash.paper.tenant_net_contribution_cents===undefined?'Not reported':formatCents(dash.paper.tenant_net_contribution_cents)}</span>
+          <span>Unearned obligation: {dash.paper.tenant_unearned_liability_cents===undefined?'Not reported':formatCents(dash.paper.tenant_unearned_liability_cents)}</span>
+        </div>}
+        {dash.enterprise.role_capacity && <div>Observed fixture workforce availability: {Object.entries(dash.enterprise.role_capacity.limits).map(([r,n])=>r+': '+(dash.enterprise?.role_capacity?.available[r]??0)+' / '+n).join(', ')}</div>}
+        {dash.enterprise.economic_schedules.length===0 && <p>No scoped economic schedules recorded.</p>}
+        {dash.enterprise.economic_schedules.map(job=><div key={job.schedule} style={{borderTop:'1px solid var(--border)',padding:'12px 0'}}>
+          <strong>Objective revision {job.revision}</strong> · Committed fulfillment liability {formatCents(job.committed_liability_cents)}
+          {job.policy.strategy && <p style={{fontSize:12}}>Scope: {job.policy.strategy.services.map(s=>s.category+' ('+s.cities.join(', ')+', ≤'+s.max_quantity+')').join('; ')}</p>}
+          {job.occurrences.map(o=><div key={o.slot} style={{padding:'8px 0',fontSize:12,borderTop:'1px solid var(--border)'}}>
+            <strong>{new Date(o.slot).toLocaleString()} · {o.status}</strong> · {formatCents(o.recognized_revenue_cents)} simulated earned
+            <div>Decision revision: {o.decision.strategy_objective?.revision??'Not reported'}; selected: {Array.isArray(o.decision.selected)?o.decision.selected.length+' work item(s)':o.decision.selected}</div>
+            {o.decision.selection?.role_reservations && <div>Reserved workforce units: {Object.entries(o.decision.selection.role_reservations).filter(([,v])=>v>0).map(([r,v])=>r+': '+v).join(', ')||'None'}</div>}
+            {o.decision.resource_gap?.comparison_only && <div>Resource improvement proposal (not committed): {Object.entries(o.decision.resource_gap.role_units).map(([r,v])=>r+': +'+v).join(', ')}; conditional additional paper margin: ${(o.decision.resource_gap.conditional_paper_net_delta_cents/100).toFixed(2)}. No actual revenue predicted.</div>}
+            {o.decision.acquisitions?.length ? <div>Demand responses: {o.decision.acquisitions.map(a=>a.status).join(', ')}</div>:null}
+            {o.decision.derived_trials && <div>Capability investments derived from demand: {Object.keys(o.decision.derived_trials).length}</div>}
+          </div>)}
+        </div>)}
+      </Card>}
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border)', paddingBottom: 0 }}>
@@ -339,7 +363,7 @@ export default function RevenuePage() {
             </div>
           </div>
 
-          {leadsLoading ? (
+          {leadsError ? <div role="alert">Lead inventory unavailable. No count inferred.</div> : leadsLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner /></div>
           ) : leads.length === 0 ? (
             <EmptyState message="No leads yet. Add your first lead to get started." />
@@ -406,7 +430,7 @@ export default function RevenuePage() {
       {activeTab === 'pipeline' && (
         <Card>
           <CardTitle>Open Opportunities</CardTitle>
-          {pipelineLoading ? (
+          {pipelineError ? <div role="alert">Opportunity inventory unavailable. No count inferred.</div> : pipelineLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner /></div>
           ) : opportunities.length === 0 ? (
             <EmptyState message="No open opportunities. Qualify a lead to create one." />
@@ -453,7 +477,7 @@ export default function RevenuePage() {
       {activeTab === 'deals' && (
         <Card>
           <CardTitle>Closed Deals</CardTitle>
-          {dealsLoading ? (
+          {dealsError ? <div role="alert">Deal inventory unavailable. No count inferred.</div> : dealsLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner /></div>
           ) : deals.length === 0 ? (
             <EmptyState message="No deals closed yet. Run the full pipeline saga to close your first deal." />

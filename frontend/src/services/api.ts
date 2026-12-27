@@ -20,28 +20,95 @@ import type {
   RevenueDashboard,
 } from '../types';
 
+import { useAuthStore, type AuthTokens } from './store';
+
 const BASE = '/api/v1';
 
+type AuthSnapshot = ReturnType<typeof useAuthStore.getState>;
+let refreshInFlight: { sessionKey: string; promise: Promise<string | null> } | undefined;
+
+function clearIfCurrent(sessionKey: string | null) {
+  const current = useAuthStore.getState();
+  if (current.sessionKey === sessionKey) current.logout();
+}
+
+async function renewSession(original: AuthSnapshot): Promise<string | null> {
+  const current = useAuthStore.getState();
+  if (!original.sessionKey || current.sessionKey !== original.sessionKey || !current.isAuthenticated) return null;
+  if (current.token !== original.token && current.token) return current.token;
+  if (!current.refreshToken) {
+    clearIfCurrent(original.sessionKey);
+    return null;
+  }
+  const key = original.sessionKey;
+  if (refreshInFlight?.sessionKey === key) return refreshInFlight.promise;
+  const promise = (async () => {
+    const response = await fetch(BASE + '/auth/refresh', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({refresh_token:current.refreshToken}), cache: 'no-store',
+    });
+    if (response.status === 401 || response.status === 403) {
+      clearIfCurrent(key);
+      return null;
+    }
+    if (!response.ok) throw new Error('Session renewal temporarily unavailable; retry when the runtime is ready.');
+    const tokens: AuthTokens = await response.json();
+    if (!useAuthStore.getState().renewAuth(key, tokens)) {
+      clearIfCurrent(key);
+      return null;
+    }
+    return tokens.access_token;
+  })();
+  refreshInFlight = {sessionKey:key, promise};
+  try { return await promise; }
+  finally { if (refreshInFlight?.promise === promise) refreshInFlight = undefined; }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const token = localStorage.getItem('omnipath_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  const initial = useAuthStore.getState();
+  const publicAuth = path === '/auth/login' || path === '/auth/register';
+  const method = (options?.method ?? 'GET').toUpperCase();
+  const headers = new Headers(options?.headers);
+  headers.set('Content-Type', 'application/json');
+  const perform = (token: string | null) => {
+    const attempt = new Headers(headers);
+    if (token) attempt.set('Authorization', 'Bearer ' + token);
+    else attempt.delete('Authorization');
+    return fetch(BASE + path, {...options, headers:attempt});
   };
-
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    headers: { ...headers, ...(options?.headers as Record<string, string> || {}) },
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
+  let res = await perform(publicAuth ? null : initial.token);
+  if (!publicAuth && res.status === 401) {
+    // A stable idempotency key survives the single retry. Never silently
+    // repeat an unkeyed mutation whose execution outcome is uncertain.
+    const renewed = await renewSession(initial);
+    if (renewed && useAuthStore.getState().sessionKey === initial.sessionKey) {
+      if (method === 'GET' || method === 'HEAD' || headers.has('Idempotency-Key') || path === '/auth/logout') {
+        res = await perform(renewed);
+        if (res.status === 401) clearIfCurrent(initial.sessionKey);
+      } else {
+        throw new Error('Session renewed. Please review and retry the operation.');
+      }
+    } else {
+      clearIfCurrent(initial.sessionKey);
+      throw new Error('Your session ended. Please sign in again.');
+    }
   }
 
-  // 204 No Content
+  // Never return an outstanding request from another local sign-in session.
+  if (!publicAuth && initial.sessionKey !== useAuthStore.getState().sessionKey) {
+    throw new Error('Session changed; previous response discarded.');
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({detail:res.statusText}));
+    const detail = typeof err.detail === 'string' ? err.detail : err.detail?.reason;
+    throw new Error(detail || `HTTP ${res.status}`);
+  }
   if (res.status === 204) return undefined as unknown as T;
-  return res.json();
+  const data = await res.json();
+  if (!publicAuth && initial.sessionKey !== useAuthStore.getState().sessionKey) {
+    throw new Error('Session changed; previous response discarded.');
+  }
+  return data;
 }
 
 // ---- Auth ----
@@ -51,7 +118,7 @@ export const auth = {
    * Accepts email in the `email` field; `username` field also accepts email for OAuth2 compat.
    */
   login: (email: string, password: string) =>
-    request<{ access_token: string; refresh_token: string; token_type: string; user_id: string; tenant_id: string }>('/auth/login', {
+    request<AuthTokens>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
@@ -64,14 +131,17 @@ export const auth = {
       body: JSON.stringify({ email, password, ...(name ? { name } : {}) }),
     }),
   me: () => request<{ id: string; email: string; name: string; tenant_id: string }>('/auth/me'),
-  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  logout: () => {
+    const refresh_token = useAuthStore.getState().refreshToken;
+    return request<void>('/auth/logout', {method:'POST', ...(refresh_token ? {body:JSON.stringify({refresh_token})} : {})});
+  },
 };
 
 // ---- Agents ----
 export const agents = {
   list: (params?: { tenant_id?: string; status?: string; limit?: number }) => {
     const qs = new URLSearchParams(params as Record<string, string>).toString();
-    return request<Agent[]>(`/agents${qs ? '?' + qs : ''}`);
+    return request<Array<Agent & {id: string; type: Agent["agent_type"]}>>(`/agents${qs ? '?' + qs : ''}`).then(rows => rows.map(a => ({...a, agent_id: a.id, agent_type: a.type})));
   },
   get: (id: string) => request<Agent>(`/agents/${id}`),
   create: (data: Partial<Agent>) =>
@@ -84,17 +154,24 @@ export const agents = {
 };
 
 // ---- Missions ----
+type NativeMission = {id: string; objective: string; status: string; agent_id: string; tenant_id: string; created_at: string; started_at?: string; completed_at?: string; result?: {artifacts?: unknown[]; terminal_receipt?: string; execution?: string; model_used?: boolean}; steps?: Mission["steps"]; cost?: number; paper_cost_cents?: number|null; error?: string};
+function missionView(x: NativeMission): Mission {
+  const status = (x.status === 'running' ? 'executing' : x.status) as Mission["status"];
+  return {mission_id:x.id, goal:x.objective, status, agent_id:x.agent_id, tenant_id:x.tenant_id,
+    created_at:x.created_at, started_at:x.started_at, completed_at:x.completed_at, credits_used:x.cost || 0, paper_cost_cents:x.paper_cost_cents ?? undefined, execution:x.result?.execution, model_used:x.result?.model_used,
+    steps:x.steps, result:x.result ? {summary:x.result.terminal_receipt ? 'Verified receipt: '+x.result.terminal_receipt : 'Result received', output:JSON.stringify(x.result.artifacts ?? [],null,2), success:status==='completed'} : undefined};
+}
 export const missions = {
-  list: (params?: { tenant_id?: string; status?: string; limit?: number; offset?: number }) => {
-    const qs = new URLSearchParams(params as Record<string, string>).toString();
-    return request<PaginatedResponse<Mission>>(`/missions${qs ? '?' + qs : ''}`);
+  list: async (params?: { tenant_id?: string; status?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams({...params, ...(params?.status==='executing' ? {status:'running'} : {})} as Record<string,string>).toString();
+    const rows = await request<NativeMission[]>(`/missions${qs ? '?' + qs : ''}`);
+    return {items:rows.map(missionView),total:rows.length};
   },
-  get: (id: string) => request<Mission>(`/missions/${id}`),
-  create: (data: { goal: string; tenant_id?: string; budget_limit?: number }) =>
-    request<Mission>('/missions', { method: 'POST', body: JSON.stringify(data) }),
-  cancel: (id: string) =>
-    request<Mission>(`/missions/${id}/cancel`, { method: 'POST' }),
-  getResult: (id: string) => request<Mission>(`/missions/${id}`),
+  get: (id: string) => request<NativeMission>(`/missions/${id}`).then(missionView),
+  create: (data: { goal: string; agent_id: string }) =>
+    request<NativeMission>('/missions', {method:'POST',body:JSON.stringify({objective:data.goal,agent_id:data.agent_id}),headers:{'Idempotency-Key':crypto.randomUUID()}}).then(missionView),
+  cancel: (id: string) => request<NativeMission>(`/missions/${id}/cancel`,{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()}}).then(missionView),
+  getResult: (id: string) => request<NativeMission>(`/missions/${id}`).then(missionView),
 };
 
 // ---- Economy ----
@@ -138,64 +215,28 @@ export const audit = {
 // ---- Dashboard ----
 export const dashboard = {
   stats: async (): Promise<DashboardStats> => {
-    // Aggregate from multiple endpoints since there is no single /dashboard/stats endpoint
-    try {
-      const [agentList, missionList] = await Promise.allSettled([
-        agents.list({ limit: 100 }),
-        missions.list({ limit: 100 }),
-      ]);
-
-      const agentData = agentList.status === 'fulfilled' ? agentList.value : [];
-      const missionData = missionList.status === 'fulfilled' ? missionList.value : { items: [], total: 0 };
-
-      const activeAgents = Array.isArray(agentData)
-        ? agentData.filter((a: Agent) => a.status === 'active' || a.status === 'busy').length
-        : 0;
-
-      const missionItems: Mission[] = Array.isArray(missionData)
-        ? missionData
-        : (missionData as PaginatedResponse<Mission>).items || [];
-
-      const runningMissions = missionItems.filter(
-        (m: Mission) => m.status === 'executing' || m.status === 'planning'
-      ).length;
-
-      const today = new Date().toDateString();
-      const completedToday = missionItems.filter(
-        (m: Mission) =>
-          m.status === 'completed' &&
-          m.completed_at &&
-          new Date(m.completed_at).toDateString() === today
-      ).length;
-
-      const creditsSpentToday = missionItems
-        .filter(
-          (m: Mission) =>
-            m.completed_at &&
-            new Date(m.completed_at).toDateString() === today
-        )
-        .reduce((sum: number, m: Mission) => sum + (m.credits_used || 0), 0);
-
-      return {
-        active_agents: activeAgents,
-        running_missions: runningMissions,
-        completed_missions_today: completedToday,
-        total_credits: 50000, // placeholder until economy endpoint is live
-        credits_spent_today: creditsSpentToday,
-        compliance_score: 94,
-        system_health: 'healthy',
-      };
-    } catch {
-      return {
-        active_agents: 0,
-        running_missions: 0,
-        completed_missions_today: 0,
-        total_credits: 0,
-        credits_spent_today: 0,
-        compliance_score: 0,
-        system_health: 'degraded',
-      };
-    }
+    // These are bounded reads, not an authoritative total across the enterprise.
+    const [agentList, missionList] = await Promise.allSettled([
+      agents.list({ limit: 100 }),
+      missions.list({ limit: 100 }),
+    ]);
+    const agentData = agentList.status === 'fulfilled' ? agentList.value : null;
+    const missionData = missionList.status === 'fulfilled' ? missionList.value.items : null;
+    const today = new Date().toDateString();
+    const terminalToday = missionData?.filter(m => m.completed_at &&
+      new Date(m.completed_at).toDateString() === today);
+    return {
+      registered_agents: agentData?.length ?? null,
+      active_agents: agentData?.filter(a => a.status === 'active' || a.status === 'busy').length ?? null,
+      running_missions: missionData?.filter(m => m.status === 'executing' || m.status === 'planning').length ?? null,
+      completed_missions_today: terminalToday?.filter(m => m.status === 'completed').length ?? null,
+      total_credits: null,
+      credits_spent_today: terminalToday?.reduce((sum, m) => sum + m.credits_used, 0) ?? null,
+      paper_cost_cents_today: terminalToday && terminalToday.every(m => m.paper_cost_cents !== undefined)
+        ? terminalToday.reduce((sum, m) => sum + (m.paper_cost_cents ?? 0), 0) : null,
+      compliance_score: null,
+      system_health: agentData && missionData ? 'unverified' : 'degraded',
+    };
   },
 };
 
@@ -272,6 +313,23 @@ export const workforces = {
 };
 
 // ---- Health ----
+export interface RuntimeHealth {
+  status?: string;
+  mode?: string;
+  canonical?: boolean;
+  model_mode?: string;
+  model_available?: boolean;
+  research_source?: string;
+  source_data_mode?: string;
+  real_income_verified?: boolean;
+  public_source_last_read?: { status?: string; at?: string; discovery_requests?: number; readback_requests?: number };
+  public_website_last_read?: { status?: string; at?: string; url?: string; discovery_requests?: number; readback_requests?: number };
+}
 export const health = {
-  check: () => fetch('/health').then(r => r.json()),
+  check: async (): Promise<RuntimeHealth> => {
+    const response = await fetch('/health', { cache: 'no-store' });
+    const data = await response.json();
+    if (!data || typeof data.status !== 'string') throw new Error('Runtime status unavailable');
+    return data;
+  },
 };

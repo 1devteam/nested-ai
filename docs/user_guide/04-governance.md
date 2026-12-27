@@ -1,5 +1,8 @@
 # Governance in OmniPath
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 OmniPath is built with a powerful, integrated governance framework to ensure that your AI operations are safe, compliant, and aligned with your organization's policies. This guide provides an overview of the key governance features.
 
 ## Policy Engine

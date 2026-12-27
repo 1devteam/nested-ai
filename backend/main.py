@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
+import asyncio
 import time
 
 # Import configuration
@@ -47,16 +48,8 @@ from backend.api.routes import (
 )
 
 # Import core services
-from backend.integrations.llm.llm_service import LLMService
-from backend.economy.resource_marketplace import ResourceMarketplace
-from backend.core.event_bus.nats_bus import NATSEventBus
-from backend.orchestration.mission_executor import MissionExecutor
 from backend.middleware.rate_limit import RateLimitMiddleware
 from backend.middleware.security_headers import SecurityHeadersMiddleware
-from backend.security.secrets_validator import validate_secrets
-from backend.core.cqrs.setup import setup_cqrs, teardown_cqrs
-from backend.integrations.mcp.setup import setup_mcp, teardown_mcp
-from typing import Optional
 
 # Configure logging
 logging.basicConfig(
@@ -71,16 +64,6 @@ settings = Settings()
 telemetry = get_telemetry()
 prom_metrics = get_metrics()
 
-# Global service instances (initialized in lifespan)
-llm_service: Optional[LLMService] = None
-marketplace: Optional[ResourceMarketplace] = None
-event_bus: Optional[NATSEventBus] = None
-mission_executor: Optional[MissionExecutor] = None
-_scheduler_service_ref = None
-_vault_service_ref = None
-_workforce_coordinator_ref = None
-_revenue_agent_ref = None
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -88,343 +71,103 @@ async def lifespan(app: FastAPI):
     Application lifespan manager
     Handles startup and shutdown events
     """
-    # Startup
-    logger.info("=" * 60)
-    logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
-
-    # Validate secrets before anything else
-    try:
-        validate_secrets(environment=settings.ENVIRONMENT)
-    except Exception as _sec_err:
-        logger.critical(f"Secrets validation failed: {_sec_err}")
-        raise
-    logger.info(f"Environment: {settings.ENVIRONMENT}")
-    logger.info(f"Debug mode: {settings.DEBUG}")
-    logger.info("=" * 60)
-
-    # NOTE: Database migrations are run by the Dockerfile CMD before uvicorn starts
-    # (alembic upgrade head && uvicorn ...). Running migrations here would cause
-    # deadlocks when multiple uvicorn workers each try to migrate simultaneously.
-    logger.info("Database migrations handled by Dockerfile pre-start step")
-
-    # Initialize OpenTelemetry
-    if settings.OTEL_ENABLED:
-        logger.info("Initializing OpenTelemetry...")
-        telemetry.service_name = settings.OTEL_SERVICE_NAME
-        telemetry.otlp_endpoint = settings.OTEL_EXPORTER_OTLP_ENDPOINT
-        telemetry.enabled = settings.OTEL_ENABLED
-        telemetry.initialize()
-    else:
-        logger.info("OpenTelemetry disabled")
-
-    # Initialize Prometheus metrics
-    if settings.PROMETHEUS_ENABLED:
-        logger.info("✅ Prometheus metrics enabled")
-        prom_metrics.enabled = True
-        prom_metrics.set_app_info(version=settings.APP_VERSION, environment=settings.ENVIRONMENT)
-    else:
-        logger.info("Prometheus metrics disabled")
-        prom_metrics.enabled = False
-
-    # Initialize core services
-    global llm_service, marketplace, event_bus, mission_executor
-
-    # Initialize LLM Service
-    logger.info("Initializing LLM Service...")
-    llm_service = LLMService(settings)
-    logger.info("✅ LLM Service initialized")
-
-    # Log LLM provider configuration
-    logger.info("LLM Providers configured:")
-    if settings.OPENAI_API_KEY:
-        logger.info("  - OpenAI: ✓")
-    if settings.ANTHROPIC_API_KEY:
-        logger.info("  - Anthropic (Claude): ✓")
-    if settings.GOOGLE_API_KEY:
-        logger.info("  - Google (Gemini): ✓")
-    if settings.XAI_API_KEY:
-        logger.info("  - xAI (Grok): ✓")
-    if settings.OLLAMA_BASE_URL:
-        logger.info(f"  - Ollama: ✓ ({settings.OLLAMA_BASE_URL})")
-
-    # Initialize Resource Marketplace (Redis-backed with in-memory fallback)
-    logger.info("Initializing Resource Marketplace...")
-    marketplace = ResourceMarketplace()
-    await marketplace.connect()
-    logger.info("✅ Resource Marketplace initialized")
-
-    # Initialize Event Bus
-    logger.info("Initializing NATS Event Bus...")
-    event_bus = NATSEventBus(settings.NATS_URL)
-    if settings.NATS_ENABLED:
-        try:
-            await event_bus.connect()
-            logger.info("✅ NATS Event Bus connected")
-        except Exception as e:
-            logger.warning(f"NATS connection failed, using stub mode: {e}")
-    else:
-        logger.info("NATS disabled, using stub mode")
-
-    # Initialize Mission Executor (event_store wired in after CQRS init below)
-    logger.info("Initializing Mission Executor...")
-    mission_executor = MissionExecutor(
-        marketplace=marketplace, event_bus=event_bus, llm_service=llm_service
-    )
-    logger.info("✅ Mission Executor initialized")
-    # Initialize CQRS buses and wire EventStore into MissionExecutor
-    logger.info("Initializing CQRS buses...")
-    try:
-        from backend.database.session import AsyncSessionLocal
-        from backend.core.event_sourcing.event_store_impl import EventStore as ESImpl
-
-        # Pass the session factory — EventStore opens its own session per operation
-        _event_store = ESImpl(session_factory=AsyncSessionLocal)
-        setup_cqrs(event_store=_event_store)
-        # Wire the same EventStore instance into the MissionExecutor
-        mission_executor.event_store = _event_store
-        # Make event store available as a FastAPI dependency
-        global _event_store_ref
-        _event_store_ref = _event_store
-        # Start the SagaOrchestrator — manages distributed transactions
-        from backend.core.saga.saga_orchestrator import SagaOrchestrator
-
-        saga_orchestrator = SagaOrchestrator(event_store=_event_store)
-        app.state.saga_orchestrator = saga_orchestrator
-        logger.info("✅ CQRS buses initialised — EventStore and SagaOrchestrator wired")
-    except Exception as _cqrs_err:
-        logger.warning(f"CQRS setup failed (non-fatal): {_cqrs_err}")
-
-    # Initialize VaultService (AES-256-GCM encrypted external API key storage)
-    logger.info("Initializing VaultService...")
-    try:
-        from backend.database.session import AsyncSessionLocal
-        from backend.core.vault.vault_service import VaultService
-
-        global _vault_service_ref
-        _vault_service_ref = VaultService(
-            session_factory=AsyncSessionLocal,
-            secret_key=settings.SECRET_KEY,
-        )
-        logger.info("✅ VaultService initialised")
-    except Exception as _vault_err:
-        logger.warning(f"VaultService init failed (non-fatal): {_vault_err}")
-
-    # Initialize RevenueAgent (Phase 5 — sales pipeline and deal closing)
-    logger.info("Initializing RevenueAgent...")
-    try:
-        from backend.orchestration.revenue_agent import RevenueAgent
-
-        global _revenue_agent_ref
-        _revenue_agent_ref = RevenueAgent(
-            llm_service=llm_service,
-            event_store=_event_store_ref,
-        )
-        app.state.revenue_agent = _revenue_agent_ref
-        logger.info("✅ RevenueAgent initialised")
-    except Exception as _rev_err:
-        logger.warning(f"RevenueAgent init failed (non-fatal): {_rev_err}")
-
-    # Initialize WorkforceCoordinator (Phase 4 — multi-agent coordination)
-    logger.info("Initializing WorkforceCoordinator...")
-    try:
-        from backend.orchestration.workforce_coordinator import WorkforceCoordinator
-
-        global _workforce_coordinator_ref
-        _workforce_coordinator_ref = WorkforceCoordinator(
-            mission_executor=mission_executor,
-            event_store=_event_store_ref,
-        )
-        app.state.workforce_coordinator = _workforce_coordinator_ref
-        logger.info("✅ WorkforceCoordinator initialised")
-    except Exception as _wfc_err:
-        logger.warning(f"WorkforceCoordinator init failed (non-fatal): {_wfc_err}")
-
-    # Initialize SchedulerService (APScheduler-backed recurring missions)
-    logger.info("Initializing SchedulerService...")
-    try:
-        from backend.database.session import AsyncSessionLocal
+    selected = getattr(app.state, "candidate_runtime", None)
+    if selected is not None:
+        # Native lifespan is the composition owner in both modes. The selected
+        # fixture uses exactly the existing scheduler and canonical delivery;
+        # no legacy background executor, Redis cash or live MCP starts here.
+        from backend.agents.integration.governance_hooks import governance_hooks
         from backend.core.scheduler.scheduler_service import SchedulerService
 
-        global _scheduler_service_ref
-        _scheduler_service_ref = SchedulerService(
-            session_factory=AsyncSessionLocal,
-            mission_executor=mission_executor,
-            event_store=_event_store_ref,
-        )
-        await _scheduler_service_ref.start()
-        app.state.scheduler_service = _scheduler_service_ref
-        logger.info("✅ SchedulerService started")
-    except Exception as _sched_err:
-        logger.warning(f"SchedulerService init failed (non-fatal): {_sched_err}")
-
-    # Initialize MCP subsystem
-    logger.info("Initializing MCP subsystem...")
-    try:
-        await setup_mcp()
-        logger.info("✅ MCP subsystem initialised")
-    except Exception as _mcp_err:
-        logger.warning(f"MCP setup failed (non-fatal): {_mcp_err}")
-
-    # -------------------------------------------------------------------------
-    # Register the Pride Protocol as an immutable system-level governance policy.
-    # This policy cannot be deleted or modified via the API — it requires a code
-    # deployment to change. It is registered every startup from source constants.
-    # The preamble itself is enforced at the code level in assemble_prompt();
-    # this policy registration provides the audit and visibility layer.
-    # -------------------------------------------------------------------------
-    logger.info("Registering Pride Protocol governance policy...")
-    try:
-        from backend.agents.compliance.policy_engine import (
-            Policy,
-            PolicyAction,
-            PolicyStatus,
-            ActionType,
-            get_policy_manager,
-        )
-        from backend.agents.governance import PRIDE_PROTOCOL_VERSION
-
-        _pride_policy_id = "citadel.pride.v1"
-        _policy_manager = get_policy_manager()
-
-        # Only register if not already present (singleton PolicyManager persists
-        # across hot-reloads in development; skip re-registration gracefully).
-        if _policy_manager.get_policy(_pride_policy_id) is None:
-            _pride_policy = Policy(
-                policy_id=_pride_policy_id,
-                name="Pride Protocol — Citadel Core Governance",
-                description=(
-                    f"Immutable governance policy (v{PRIDE_PROTOCOL_VERSION}) that enforces "
-                    "the Pride Protocol on all agents. "
-                    "Proper actions / total actions >= 95%. "
-                    "Applied as a system prompt prefix to every agent LLM call."
-                ),
-                status=PolicyStatus.ACTIVE,
-                conditions=[],  # Applies to ALL agents unconditionally
-                actions=[
-                    PolicyAction(
-                        action_type=ActionType.LOG_EVENT,
-                        parameters={
-                            "event": "pride_protocol_applied",
-                            "version": PRIDE_PROTOCOL_VERSION,
-                        },
-                    )
-                ],
-                created_by="citadel.system",
-                priority=9999,  # Highest priority — evaluated before all other policies
-                applies_to=[],  # Empty = applies to all agent types
-                immutable=True,
-                metadata={
-                    "protocol_version": PRIDE_PROTOCOL_VERSION,
-                    "enforcement": "system_prompt_prefix",
-                    "source": "backend.agents.governance.pride_kernel",
-                },
+        delivery = app.state.candidate_delivery
+        configured = getattr(selected, "configured_paper", False)
+        if (
+            (
+                settings.ENVIRONMENT not in ("development", "staging")
+                if configured
+                else settings.ENVIRONMENT != "development"
             )
-            _policy_manager.create_policy(_pride_policy)
-            logger.info(
-                f"✅ Pride Protocol policy registered: {_pride_policy_id} "
-                f"(v{PRIDE_PROTOCOL_VERSION}, immutable=True, priority=9999)"
-            )
-        else:
-            logger.info(f"✅ Pride Protocol policy already registered: {_pride_policy_id}")
-    except Exception as _pride_err:
-        # Log but do not crash — the preamble is still enforced at the code level
-        # in assemble_prompt(). The policy registration is the audit layer.
-        logger.error(f"Pride Protocol policy registration failed: {_pride_err}")
+            or getattr(selected.provider, "fixture_only", False) is not True
+            or delivery is None
+            or delivery.application is not selected
+        ):
+            raise RuntimeError("Invalid isolated canonical composition")
+        if configured:
+            selected.validate_storage()
+            selected.validate_model()
+            if not all(selected.dependency_ready(t) for t in selected.tenants):
+                raise RuntimeError("Configured paper dependencies unavailable")
+            await delivery.bus.connect()
+        selected.enable_governance(governance_hooks)
+        from backend.core.event_sourcing.event_store_impl import EventStore
+        from backend.core.cqrs.cqrs_impl import MissionReadModel
 
-    logger.info("=" * 60)
-    logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} is ready!")
-    logger.info("📚 API Documentation: http://localhost:8000/docs")
-    logger.info("❤️  Health Check: http://localhost:8000/health")
-    logger.info(f"📊 Metrics: http://localhost:8000{settings.METRICS_ENDPOINT}")
-    if settings.OTEL_ENABLED:
-        logger.info("🔍 Traces: http://localhost:16686 (Jaeger UI)")
-    logger.info("=" * 60)
+        # Existing EventStore is the transaction-bound projection/read interface.
+        # Do not start another CQRS command writer or legacy executor event path.
+        selected.repo.event_projection = EventStore.stage_execution_events
+        app.state.event_store = EventStore(selected.observer.session_factory)
+        app.state.mission_read_model = MissionReadModel(app.state.event_store)
+        selected.native_event_store = app.state.event_store
+        schedule = SchedulerService(
+            selected.observer.session_factory, None, None, candidate=selected
+        )
+        app.state.scheduler_service = schedule
+        selected.native_scheduler = schedule
+        app.state.candidate_ready = False
+        task = None
 
-    yield
+        async def deliver():
+            last_scan = 0.0
+            while True:
+                try:
+                    if configured and not await asyncio.to_thread(
+                        lambda: all(selected.dependency_ready(t) for t in selected.tenants)
+                    ):
+                        app.state.candidate_ready = False
+                        await asyncio.sleep(0.5)
+                        continue
+                    await delivery.tick()
+                    # JetStream hints stay responsive; authoritative catch-up remains
+                    # periodic rather than re-observing all terminal work every 50ms.
+                    if not configured or time.monotonic() - last_scan >= 2.0:
+                        await delivery.recover()
+                        last_scan = time.monotonic()
+                    app.state.candidate_ready = True
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    app.state.candidate_ready = False
+                    app.state.candidate_error = type(exc).__name__
+                    logger.error("Selected delivery unavailable: %s", type(exc).__name__)
+                await asyncio.sleep(0.05)
 
-    # Shutdown
-    logger.info(f"Shutting down {settings.APP_NAME}")
-
-    # Disconnect event bus
-    if event_bus:
-        logger.info("Disconnecting NATS Event Bus...")
-        await event_bus.disconnect()
-
-    # Stop SchedulerService
-    if _scheduler_service_ref is not None:
         try:
-            await _scheduler_service_ref.stop()
-            logger.info("✅ SchedulerService stopped")
-        except Exception as _sched_stop_err:
-            logger.warning(f"SchedulerService stop error: {_sched_stop_err}")
+            if delivery.subscription is None:
+                await delivery.connect()
+            await delivery.recover()
+            await schedule.start()
+            task = asyncio.create_task(deliver(), name="nested-canonical-delivery")
+            app.state.candidate_ready = True
+            yield
+        finally:
+            app.state.candidate_ready = False
+            await schedule.stop()
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            await delivery.bus.disconnect()
+            if configured:
+                selected.close_paper()
+        return
 
-    # Teardown MCP subsystem
-    await teardown_mcp()
-    # Teardown CQRS buses
-    teardown_cqrs()
-
-    telemetry.shutdown()
-    logger.info("✅ Shutdown complete")
-
-
-# Initialize FastAPI application
-# Disable interactive API docs in non-development environments to prevent API surface disclosure
-_is_development = settings.ENVIRONMENT == "development"
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=VERSION,
-    description="Multi-agent AI system with observability, meta-learning, and agent economy",
-    lifespan=lifespan,
-    docs_url="/docs" if _is_development else None,
-    redoc_url="/redoc" if _is_development else None,
-    openapi_url="/openapi.json",
-)
-
-# Instrument FastAPI with OpenTelemetry
-if settings.OTEL_ENABLED:
-    telemetry.instrument_fastapi(app)
-
-# Security headers middleware (outermost — applied to all responses)
-app.add_middleware(SecurityHeadersMiddleware)
-
-# CORS middleware
-# In production: only allow explicitly whitelisted origins.
-# In development: allow all origins for convenience.
-_cors_origins = ["*"] if settings.DEBUG else settings.CORS_ORIGINS
-_cors_methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-_cors_headers = [
-    "Authorization",
-    "Content-Type",
-    "X-Request-ID",
-    "X-Tenant-ID",
-    "Accept",
-    "Origin",
-]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
-    allow_methods=_cors_methods,
-    allow_headers=_cors_headers,
-    expose_headers=[
-        "X-RateLimit-Limit-Minute",
-        "X-RateLimit-Limit-Hour",
-        "X-RateLimit-Remaining",
-        "Retry-After",
-    ],
-    max_age=600,
-)
-
-# Rate limiting middleware
-if settings.RATE_LIMIT_ENABLED:
-    logger.info(
-        f"Rate limiting enabled: {settings.RATE_LIMIT_PER_MINUTE}/min, {settings.RATE_LIMIT_PER_HOUR}/hour"  # noqa: E501
-    )
-    app.add_middleware(RateLimitMiddleware)
+    # No implicit second execution system. The unconfigured ASGI service
+    # exposes identity/setup and diagnostics only, never starts live providers.
+    app.state.candidate_ready = False
+    logger.warning("Canonical execution composition unavailable; operations are held")
+    yield
 
 
 # Middleware for request metrics
-@app.middleware("http")
 async def metrics_middleware(request: Request, call_next):
     """Record HTTP request metrics"""
     start_time = time.time()
@@ -445,7 +188,6 @@ async def metrics_middleware(request: Request, call_next):
 
 
 # Global exception handler
-@app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     """Handle uncaught exceptions gracefully"""
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
@@ -462,90 +204,86 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
-# Module-level references to services (set during lifespan startup)
-_event_store_ref = None
-# Note: _scheduler_service_ref and _vault_service_ref are declared in globals above
-
-
-# Dependency function to get mission executor
-def get_mission_executor() -> MissionExecutor:
-    """
-    Dependency to get mission executor instance
-
-    Raises:
-        HTTPException: If mission executor not initialized
-    """
-    if mission_executor is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Mission executor not initialized",
-        )
-    return mission_executor
-
-
+# Compatibility accessors resolve the request-bound canonical services,
+# not a separate process-global executor/marketplace or event writer.
 def get_event_store():
-    """
-    Dependency to get the EventStore instance.
-    Returns None if CQRS initialisation failed (non-fatal).
-    """
-    return _event_store_ref
+    from backend.core.execution.profile import current
 
-
-def get_scheduler_service():
-    """
-    Dependency to get the SchedulerService instance.
-    Returns None if SchedulerService initialisation failed (non-fatal).
-    """
-    return _scheduler_service_ref
+    rt = current()
+    return getattr(rt, "native_event_store", None)
 
 
 def get_vault_service():
-    """
-    Dependency to get the VaultService instance.
-    Returns None if VaultService initialisation failed (non-fatal).
-    """
-    return _vault_service_ref
+    from backend.core.execution.profile import current
+
+    rt = current()
+    return getattr(rt, "vault_service", None)
+
+
+def get_mission_executor():
+    raise HTTPException(503, "Mission work requires canonical admission")
+
+
+def get_scheduler_service():
+    from backend.core.execution.profile import current
+
+    return getattr(current(), "native_scheduler", None)
 
 
 def get_workforce_coordinator():
-    """
-    Dependency to get the WorkforceCoordinator instance.
-    Returns None if WorkforceCoordinator initialisation failed (non-fatal).
-    """
-    return _workforce_coordinator_ref
+    raise HTTPException(503, "Workforce work requires canonical admission")
 
 
 def get_revenue_agent():
-    """
-    Dependency to get the RevenueAgent instance.
-    Returns None if RevenueAgent initialisation failed (non-fatal).
-    """
-    return _revenue_agent_ref
+    raise HTTPException(503, "Revenue work requires canonical admission")
 
 
 # Health check endpoint
-@app.get("/health", tags=["system"])
-async def health_check():
+async def health_check(request: Request):
     """
     Health check endpoint for monitoring and load balancers
     """
-    return {
-        "status": "ok",
-        "service": settings.APP_NAME,
-        "version": settings.APP_VERSION,
-        "environment": settings.ENVIRONMENT,
-        "observability": {
-            "opentelemetry": settings.OTEL_ENABLED,
-            "prometheus": settings.PROMETHEUS_ENABLED,
+    if getattr(request.app.state, "candidate_runtime", None) is not None:
+        ready = getattr(request.app.state, "candidate_ready", False)
+        runtime = request.app.state.candidate_runtime
+        mode = "paper" if getattr(runtime, "configured_paper", False) else "fixture"
+        body = {
+            "status": "ok" if ready else "unavailable",
+            "mode": mode,
+            "canonical": True,
+            "real_income_verified": False,
+        }
+        if mode == "paper":
+            body["model_available"] = await asyncio.to_thread(runtime.model_ready)
+            body["model_mode"] = "disabled" if runtime.model_disabled else "configured"
+            body["bounded_native_research"] = True
+            body["bounded_native_contracts"] = runtime.research_source == "fixture"
+            body["bounded_public_research_reports"] = runtime.research_source != "fixture"
+            body["research_source"] = runtime.research_source
+            body["source_data_mode"] = (
+                "fixture" if runtime.research_source == "fixture" else "actual_public_read_only"
+            )
+            if runtime.provider.public_source:
+                body["public_source_last_read"] = runtime.provider.public_source.status()
+            if getattr(runtime.provider, "website_source", None):
+                body["public_website_last_read"] = runtime.provider.website_source.status()
+        return JSONResponse(body, status_code=200 if ready else 503)
+    return JSONResponse(
+        {
+            "status": "unavailable",
+            "mode": "unconfigured",
+            "service": settings.APP_NAME,
+            "version": VERSION,
+            "canonical": False,
         },
-    }
+        status_code=503,
+    )
 
 
 # Metrics endpoint is handled by backend.api.routes.metrics router
 
 
 # Version endpoint
-@app.get("/version", tags=["system"])
 async def get_version():
     """
     Get version information
@@ -554,7 +292,6 @@ async def get_version():
 
 
 # Root endpoint
-@app.get("/", tags=["system"])
 async def root():
     """
     Root endpoint with API information
@@ -570,30 +307,298 @@ async def root():
     }
 
 
-# Include API routers
-app.include_router(auth.router)
-app.include_router(tenants.router)
-app.include_router(agents.router)
-app.include_router(missions.router)
-app.include_router(economy.router)
-app.include_router(performance.router)
-app.include_router(metrics.router)
+# One composition factory; selected fixture and legacy default share route definitions.
+_is_development = settings.ENVIRONMENT == "development"
 
-app.include_router(meta_learning.router)
-app.include_router(approval.router)
-app.include_router(compliance_reports.router)
-app.include_router(registry.router)
-app.include_router(tags.router)
-app.include_router(risk.router)
-app.include_router(dashboard.router)
-app.include_router(policies.router)
-app.include_router(audit.router)
-app.include_router(integrations.router)
-app.include_router(scheduler_router.router)
-app.include_router(vault_router.router)
-app.include_router(campaigns_router.router)
-app.include_router(workforces_router.router)
-app.include_router(revenue_router.router)
+# Scope availability, not policy permission. Unsupported old producers are
+# unreachable in selected fixture mode instead of falling through to legacy.
+_SELECTED_ROUTES = frozenset(
+    {
+        "health_check",
+        "get_version",
+        "root",
+        "get_me",
+        "verify_token_endpoint",
+        "get_agent",
+        "list_agents",
+        "list_specialized_agent_types",
+        "list_available_tools",
+        "execute_specialized_agent",
+        "execute_researcher_agent",
+        "execute_analyst_agent",
+        "execute_developer_agent",
+        "create_mission",
+        "get_mission",
+        "list_missions",
+        "update_mission",
+        "delete_mission",
+        "start_mission",
+        "complete_mission",
+        "fail_mission",
+        "cancel_mission",
+        "create_job",
+        "list_jobs",
+        "get_job",
+        "update_job",
+        "delete_job",
+        "pause_job",
+        "resume_job",
+        "trigger_job",
+        "economic_history",
+        "create_workforce",
+        "list_workforces",
+        "get_workforce",
+        "run_workforce",
+        "get_run_status",
+        "create_lead",
+        "list_leads",
+        "get_lead",
+        "list_deals",
+        "get_revenue_dashboard",
+        "run_deal_saga",
+        "get_report_contract",
+        "reconcile_report_contract",
+        "paper_dashboard",
+        "compare_report_offers",
+        "draft_commercial_offer",
+        "get_commercial_quote",
+        "submit_commercial_quote",
+        "create_campaign",
+        "list_campaigns",
+        "get_campaign",
+        "run_campaign_post",
+        "cancel_fixture_campaign",
+        "compensate_fixture_campaign",
+        "get_approval_request",
+        "approve_request",
+        "reject_request",
+        "cancel_request",
+        "list_approval_requests",
+        "create_approval_request",
+        "cleanup_expired_requests",
+        "get_pending_approvals",
+        "get_approval_history",
+        "create_policy",
+        "list_policies",
+        "get_policy",
+        "update_policy",
+        "activate_policy",
+        "deactivate_policy",
+        "delete_policy",
+        "get_policy_history",
+        "get_policy_stats",
+        "get_enforcement_history",
+        "list_templates",
+        "get_template",
+        "get_applicable_policies",
+        "create_from_template",
+        "evaluate_policies",
+        "test_policy",
+        "detect_policy_conflicts",
+        "get_agent_balances",
+        "get_economy_stats",
+        "get_transactions",
+        "top_up_credits",
+        "capability_qualification",
+        "get_agent_performance",
+        "get_all_agent_performance",
+        "get_improvement_history",
+        "get_performance_trends",
+        "trigger_manual_improvement",
+    }
+)
+
+
+def create_application(*, candidate=None, delivery=None):
+    if candidate is None and settings.CANONICAL_RUNTIME_MODE == "paper":
+        from backend.core.execution.profile import compose_paper
+
+        candidate, delivery = compose_paper(settings)
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=VERSION,
+        description="Multi-agent AI system with observability, meta-learning, and agent economy",
+        lifespan=lifespan,
+        docs_url="/docs" if _is_development else None,
+        redoc_url="/redoc" if _is_development else None,
+        openapi_url="/openapi.json",
+    )
+
+    # Instrument FastAPI with OpenTelemetry
+    if settings.OTEL_ENABLED:
+        telemetry.instrument_fastapi(app)
+
+    # Security headers middleware (outermost — applied to all responses)
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    # CORS middleware
+    # In production: only allow explicitly whitelisted origins.
+    # In development: allow all origins for convenience.
+    _cors_origins = ["*"] if settings.DEBUG else settings.CORS_ORIGINS
+    _cors_methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    _cors_headers = [
+        "Authorization",
+        "Content-Type",
+        "X-Request-ID",
+        "X-Tenant-ID",
+        "Accept",
+        "Origin",
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
+        allow_methods=_cors_methods,
+        allow_headers=_cors_headers,
+        expose_headers=[
+            "X-RateLimit-Limit-Minute",
+            "X-RateLimit-Limit-Hour",
+            "X-RateLimit-Remaining",
+            "Retry-After",
+        ],
+        max_age=600,
+    )
+
+    # Rate limiting middleware
+    if settings.RATE_LIMIT_ENABLED:
+        logger.info(
+            f"Rate limiting enabled: {settings.RATE_LIMIT_PER_MINUTE}/min, {settings.RATE_LIMIT_PER_HOUR}/hour"  # noqa: E501
+        )
+        app.add_middleware(RateLimitMiddleware)
+    app.middleware("http")(metrics_middleware)
+    app.add_exception_handler(Exception, global_exception_handler)
+    app.add_api_route("/health", health_check, methods=["GET"], tags=["system"])
+    app.add_api_route("/version", get_version, methods=["GET"], tags=["system"])
+    app.add_api_route("/", root, methods=["GET"], tags=["system"])
+    # Include API routers
+    app.include_router(auth.router)
+    app.include_router(tenants.router)
+    app.include_router(agents.router)
+    app.include_router(missions.router)
+    app.include_router(economy.router)
+    app.include_router(performance.router)
+    app.include_router(metrics.router)
+
+    app.include_router(meta_learning.router)
+    app.include_router(approval.router)
+    app.include_router(compliance_reports.router)
+    app.include_router(registry.router)
+    app.include_router(tags.router)
+    app.include_router(risk.router)
+    app.include_router(dashboard.router)
+    app.include_router(policies.router)
+    app.include_router(audit.router)
+    app.include_router(integrations.router)
+    app.include_router(scheduler_router.router)
+    app.include_router(vault_router.router)
+    app.include_router(campaigns_router.router)
+    app.include_router(workforces_router.router)
+    app.include_router(revenue_router.router)
+    from backend.core.execution.profile import install
+
+    app.state.candidate_runtime = candidate
+    app.state.candidate_delivery = delivery
+    app.state.candidate_ready = False
+    modules = (
+        auth,
+        agents,
+        missions,
+        scheduler_router,
+        workforces_router,
+        campaigns_router,
+        revenue_router,
+        approval,
+        policies,
+        risk,
+        economy,
+        performance,
+        meta_learning,
+    )
+    allowed = frozenset(
+        (route.endpoint.__module__, route.name)
+        for route in app.router.routes
+        if getattr(route, "endpoint", None)
+        and route.name in _SELECTED_ROUTES
+        and (
+            route.endpoint.__module__ in {m.__name__ for m in modules}
+            or route.endpoint.__module__ == __name__
+        )
+    )
+    if getattr(candidate, "configured_paper", False):
+        allowed = allowed | frozenset(
+            (route.endpoint.__module__, route.name)
+            for route in app.router.routes
+            if getattr(route, "endpoint", None)
+            and route.endpoint.__module__ == auth.__name__
+            and route.name in {"login", "refresh_token_endpoint", "logout"}
+        )
+    if getattr(candidate, "research_source", "fixture") != "fixture":
+        # Explicit narrow qualification profile. No customer, campaign,
+        # publication, market, credit top-up or arbitrary provider endpoint.
+        public_routes = {
+            "health_check",
+            "get_version",
+            "root",
+            "get_me",
+            "verify_token_endpoint",
+            "login",
+            "refresh_token_endpoint",
+            "logout",
+            "get_agent",
+            "list_agents",
+            "execute_specialized_agent",
+            "execute_researcher_agent",
+            "create_mission",
+            "get_mission",
+            "list_missions",
+            "cancel_mission",
+            "create_job",
+            "list_jobs",
+            "get_job",
+            "delete_job",
+            "pause_job",
+            "resume_job",
+            "trigger_job",
+            "create_workforce",
+            "list_workforces",
+            "get_workforce",
+            "run_workforce",
+            "get_run_status",
+            "get_revenue_dashboard",
+            "paper_dashboard",
+            "capability_qualification",
+            "get_approval_request",
+            "list_approval_requests",
+            "get_pending_approvals",
+            "approve_request",
+            "reject_request",
+        }
+        allowed = frozenset((module, name) for module, name in allowed if name in public_routes)
+    if candidate is None:
+        allowed = frozenset(
+            (route.endpoint.__module__, route.name)
+            for route in app.router.routes
+            if getattr(route, "endpoint", None)
+            and route.name
+            in {
+                "health_check",
+                "get_version",
+                "root",
+                "get_me",
+                "verify_token_endpoint",
+                "login",
+                "register",
+                "refresh_token_endpoint",
+                "logout",
+                "metrics",
+            }
+            and route.endpoint.__module__ in {auth.__name__, metrics.__name__, __name__}
+        )
+    install(app, candidate, allowed=allowed)
+    return app
+
+
+app = create_application()
 
 
 if __name__ == "__main__":

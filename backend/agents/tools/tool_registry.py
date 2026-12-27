@@ -51,6 +51,11 @@ Output: Top search results with titles, snippets, and URLs."""
         Returns:
             Search results with metadata
         """
+        from backend.core.execution.profile import paper_search
+
+        source = paper_search()
+        if source is not None:
+            return await source(query, max_results)
         try:
             # Use ddgs (the successor to duckduckgo_search — no API key required).
             # Falls back to the legacy duckduckgo_search package if ddgs is not installed.
@@ -428,12 +433,17 @@ class ToolRegistry:
 
     def get_tool(self, name: str) -> Optional[BaseTool]:
         """Get a tool by name."""
-        return self.tools.get(name)
+        tool = self.tools.get(name)
+        # SearchMemoryTool's registered instance is a descriptor; session memory must not
+        # be shared between agents, tenant calls or independent MCP requests.
+        from backend.agents.tools.search_memory import SearchMemoryTool
+
+        return tool.new_session() if isinstance(tool, SearchMemoryTool) else tool
 
     def get_tools_by_category(self, category: ToolCategory) -> List[BaseTool]:
         """Get all tools in a category, skipping non-native tools without category."""
         result = []
-        for tool in self.tools.values():
+        for tool in self.get_all_tools():
             try:
                 if tool.category == category:
                     result.append(tool)
@@ -443,12 +453,12 @@ class ToolRegistry:
 
     def get_all_tools(self) -> List[BaseTool]:
         """Get all registered tools."""
-        return list(self.tools.values())
+        return [tool for name in self.tools if (tool := self.get_tool(name)) is not None]
 
     def to_langchain_tools(self) -> List[Tool]:
         """Convert all registered tools to LangChain format."""
         tools = []
-        for tool in self.tools.values():
+        for tool in self.get_all_tools():
             try:
                 tools.append(tool.to_langchain_tool())
             except AttributeError:

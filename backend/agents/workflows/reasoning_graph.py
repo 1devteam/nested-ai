@@ -16,12 +16,15 @@ plan → execute → reflect → adapt → finalize loop, including all retry cy
 from typing import Dict, Any, List, TypedDict, Annotated, Sequence
 from enum import Enum
 import operator
+import re
+from uuid import uuid4
 
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.language_models import BaseChatModel
 
 from backend.agents.governance import assemble_prompt
+from backend.ile_engine.language import prepare_work_language
 from backend.integrations.observability.prometheus_metrics import get_metrics
 
 
@@ -30,6 +33,7 @@ class ReasoningState(TypedDict):
 
     messages: Annotated[Sequence[BaseMessage], operator.add]
     objective: str
+    language_operation_id: str
     plan: List[str]
     current_step: int
     step_results: Dict[int, Any]
@@ -66,16 +70,20 @@ class ReasoningWorkflow:
     including all retry iterations triggered by the REFLECTOR → ADAPTER loop.
     """
 
-    def __init__(self, llm: BaseChatModel, max_iterations: int = 5):
+    def __init__(
+        self, llm: BaseChatModel, max_iterations: int = 5, *, tenant_id: str | None = None
+    ):
         """
         Initialize the reasoning workflow.
 
         Args:
             llm: Language model for reasoning
             max_iterations: Maximum number of plan-execute-reflect cycles
+            tenant_id: Existing agent tenant, when the workflow is bound to one
         """
         self.llm = llm
         self.max_iterations = max_iterations
+        self.tenant_id = tenant_id
         self.metrics = get_metrics()
 
         # Build the workflow graph
@@ -145,6 +153,8 @@ class ReasoningWorkflow:
             if line.strip() and any(char.isdigit() for char in line[:3])
         ]
 
+        if not plan_steps:
+            raise ValueError("Reasoning planner produced no executable numbered steps")
         return {
             "messages": [response],
             "plan": plan_steps,
@@ -165,9 +175,21 @@ class ReasoningWorkflow:
         plan = state["plan"]
 
         if current_step >= len(plan):
-            return {"error": "No more steps to execute"}
+            raise ValueError("Reasoning plan has no executable current step")
 
         step_description = plan[current_step]
+        step_context = ""
+        # The planner owns its numbered list. Remove only its list marker in the
+        # interpretation input, retaining the original step in state and prompts.
+        if self.tenant_id:
+            step_source = re.sub(r"^\d+[.)]\s+", "", step_description, count=1)
+            language = await prepare_work_language(
+                step_source,
+                consumer="reasoning_step",
+                tenant_id=self.tenant_id,
+                operation_id=state["language_operation_id"],
+            )
+            step_context = language.prompt_context() if language else ""
 
         role_prompt = (
             "You are an expert executor. Given a specific step, provide a detailed "
@@ -176,7 +198,7 @@ class ReasoningWorkflow:
         system_prompt = assemble_prompt(role_prompt)
 
         user_prompt = (
-            f"Step to execute: {step_description}\n\n"
+            f"Step to execute: {step_description}\n{step_context}\n"
             f"Context from previous steps: {state.get('step_results', {})}\n\n"
             "Provide:\n"
             "1. Execution strategy\n"
@@ -344,6 +366,7 @@ class ReasoningWorkflow:
         initial_state: ReasoningState = {
             "messages": [],
             "objective": objective,
+            "language_operation_id": f"reasoning:{uuid4().hex}",
             "plan": [],
             "current_step": 0,
             "step_results": {},

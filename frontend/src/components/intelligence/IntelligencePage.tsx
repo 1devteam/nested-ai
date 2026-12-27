@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../layout/Layout';
 import { Card, CardTitle, Btn, Textarea } from '../layout/UI';
-import { missions } from '../../services/api';
+import { missions, agents } from '../../services/api';
 
 const QUICK_MISSIONS = [
   {
@@ -30,7 +30,7 @@ export default function IntelligencePage() {
   const navigate = useNavigate();
 
   const { mutate, isPending, error } = useMutation({
-    mutationFn: (g: string) => missions.create({ goal: g, tenant_id: 'default' }),
+    mutationFn: async (g: string) => { const rows=await agents.list(); const eligible=rows.filter(a=>a.agent_type==='researcher' && a.status==='active'); if(eligible.length!==1) throw new Error('Choose an agent on the Missions page.'); return missions.create({goal:g,agent_id:eligible[0].agent_id}); },
     onSuccess: (data) => {
       setLaunched(data.mission_id);
     },

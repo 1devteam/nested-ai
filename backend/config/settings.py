@@ -74,6 +74,25 @@ class Settings(BaseSettings):
     RATE_LIMIT_PER_MINUTE: int = 60
     RATE_LIMIT_PER_HOUR: int = 1000
 
+    # ILE resource evolution: empty means immutable integrated seed.
+    ILE_RESOURCE_ROOT: str = ""
+
+    # Explicit canonical paper composition. Default remains unavailable.
+    CANONICAL_RUNTIME_MODE: str = Field(default="disabled", pattern="^(disabled|paper)$")
+    CANONICAL_TENANTS: list[str] = []
+    CANONICAL_BROKER_NAMESPACE: str = ""
+    PAPER_GATEWAY_URL: str = ""
+    PAPER_GATEWAY_CREDENTIAL_FILE: str = ""
+    PAPER_RESEARCH_SOURCE: str = Field(
+        default="fixture", pattern="^(fixture|austin_issued_permits)$"
+    )
+    PAPER_PUBLIC_SOURCE_PROXY: str = ""
+    PAPER_PUBLIC_WEBSITE_READ: bool = False
+    PAPER_MODEL_MODE: str = Field(default="configured", pattern="^(configured|disabled)$")
+    PAPER_MODEL_URL: str = ""
+    PAPER_MODEL_NAME: str = ""
+    PAPER_WORK_LEASE_SECONDS: int = Field(default=60, ge=5, le=300)
+
     # Agent System
     MAX_AGENTS_PER_TENANT: int = 100
     AGENT_EXECUTION_TIMEOUT_SECONDS: int = 300
@@ -106,6 +125,7 @@ class Settings(BaseSettings):
     NATS_CLUSTER_ID: str = "omnipath-cluster"
     NATS_CLIENT_ID: str = "omnipath-backend"
     NATS_MAX_RECONNECT_ATTEMPTS: int = 10
+    NATS_CONNECT_BUDGET_SECONDS: float = Field(default=3.0, gt=0, le=60)
 
     # Jaeger (for trace visualization)
     JAEGER_AGENT_HOST: str = "localhost"

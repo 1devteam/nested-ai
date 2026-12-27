@@ -1,0 +1,1717 @@
+{
+  "parent": "d74e2f3966c3dd5c9875e56cfb2357537b3f5d28",
+  "scope": "Reproduction of missing pass03: explicit caller context, bounded relation traversal and independent resource contracts; no authentication, evolution or formal qualification",
+  "oracle": "same-author expectations, frozen before implementation; newly reconstructed plan, not recovered original pass03",
+  "original_controls": "18 inherited S01-S18; S15 uses isolated dependency removal before binding seal; S10 supplies trusted tenant context to revised signature; no retrospective edits to prior receipts",
+  "compatibility": "100 active-baseline cases and 119 inherited unit tests; historical 18-case receipt replay from ba69219",
+  "cases": [
+    {
+      "id": "P01",
+      "kind": "relation",
+      "purpose": "reject direct foreign edge",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "b",
+            "private",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P02",
+      "kind": "relation",
+      "purpose": "reject transitive foreign edge even after collecting local fact",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ],
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "two",
+            "field"
+          ],
+          [
+            "b",
+            "private",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P03",
+      "kind": "relation",
+      "purpose": "reject foreign starting key",
+      "key": [
+        "b",
+        "private",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P04",
+      "kind": "relation",
+      "purpose": "reject missing caller scope",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": null,
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P05",
+      "kind": "relation",
+      "purpose": "reject empty caller scope",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P06",
+      "kind": "relation",
+      "purpose": "reject malformed starting key",
+      "key": [
+        "a",
+        "bad"
+      ],
+      "tenant": "a",
+      "facts": [],
+      "edges": [],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P07",
+      "kind": "relation",
+      "purpose": "reject empty key component",
+      "key": [
+        "a",
+        "",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [],
+      "edges": [],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P08",
+      "kind": "relation",
+      "purpose": "reject malformed edge target",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "bad"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P09",
+      "kind": "relation",
+      "purpose": "valid local direct fact",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ],
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [],
+      "expected": [
+        {
+          "status": "known",
+          "value": "local"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P10",
+      "kind": "relation",
+      "purpose": "valid local chain",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "three",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "two",
+            "field"
+          ],
+          [
+            "a",
+            "three",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "known",
+          "value": "local"
+        },
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P11",
+      "kind": "relation",
+      "purpose": "missing fact",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [],
+      "edges": [],
+      "expected": [
+        {
+          "status": "unknown"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P12",
+      "kind": "relation",
+      "purpose": "unresolved local assertion",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "unresolved",
+          "values": [
+            "local"
+          ]
+        },
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P13",
+      "kind": "relation",
+      "purpose": "local conflict",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "first"
+        ],
+        [
+          [
+            "a",
+            "two",
+            "field"
+          ],
+          "second"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "conflict",
+          "values": [
+            "first",
+            "second"
+          ]
+        },
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P14",
+      "kind": "relation",
+      "purpose": "cycle with partial evidence",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "two",
+            "field"
+          ],
+          [
+            "a",
+            "one",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "cycle",
+          "values": [
+            "local"
+          ]
+        },
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P15",
+      "kind": "relation",
+      "purpose": "bounded depth",
+      "key": [
+        "a",
+        "0",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [],
+      "edges": [
+        [
+          [
+            "a",
+            "0",
+            "field"
+          ],
+          [
+            "a",
+            "1",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "1",
+            "field"
+          ],
+          [
+            "a",
+            "2",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "2",
+            "field"
+          ],
+          [
+            "a",
+            "3",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "3",
+            "field"
+          ],
+          [
+            "a",
+            "4",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "4",
+            "field"
+          ],
+          [
+            "a",
+            "5",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "5",
+            "field"
+          ],
+          [
+            "a",
+            "6",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "6",
+            "field"
+          ],
+          [
+            "a",
+            "7",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "7",
+            "field"
+          ],
+          [
+            "a",
+            "8",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "8",
+            "field"
+          ],
+          [
+            "a",
+            "9",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "9",
+            "field"
+          ],
+          [
+            "a",
+            "10",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "10",
+            "field"
+          ],
+          [
+            "a",
+            "11",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "11",
+            "field"
+          ],
+          [
+            "a",
+            "12",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "12",
+            "field"
+          ],
+          [
+            "a",
+            "13",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "13",
+            "field"
+          ],
+          [
+            "a",
+            "14",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "14",
+            "field"
+          ],
+          [
+            "a",
+            "15",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "15",
+            "field"
+          ],
+          [
+            "a",
+            "16",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "16",
+            "field"
+          ],
+          [
+            "a",
+            "17",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "17",
+            "field"
+          ],
+          [
+            "a",
+            "18",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "18",
+            "field"
+          ],
+          [
+            "a",
+            "19",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "19",
+            "field"
+          ],
+          [
+            "a",
+            "20",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "20",
+            "field"
+          ],
+          [
+            "a",
+            "21",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "21",
+            "field"
+          ],
+          [
+            "a",
+            "22",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "22",
+            "field"
+          ],
+          [
+            "a",
+            "23",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "23",
+            "field"
+          ],
+          [
+            "a",
+            "24",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "24",
+            "field"
+          ],
+          [
+            "a",
+            "25",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "25",
+            "field"
+          ],
+          [
+            "a",
+            "26",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "26",
+            "field"
+          ],
+          [
+            "a",
+            "27",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "27",
+            "field"
+          ],
+          [
+            "a",
+            "28",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "28",
+            "field"
+          ],
+          [
+            "a",
+            "29",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "29",
+            "field"
+          ],
+          [
+            "a",
+            "30",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "30",
+            "field"
+          ],
+          [
+            "a",
+            "31",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "31",
+            "field"
+          ],
+          [
+            "a",
+            "32",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "32",
+            "field"
+          ],
+          [
+            "a",
+            "33",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "depth_limit"
+        },
+        [
+          [
+            "a",
+            "0",
+            "field"
+          ],
+          [
+            "a",
+            "1",
+            "field"
+          ],
+          [
+            "a",
+            "2",
+            "field"
+          ],
+          [
+            "a",
+            "3",
+            "field"
+          ],
+          [
+            "a",
+            "4",
+            "field"
+          ],
+          [
+            "a",
+            "5",
+            "field"
+          ],
+          [
+            "a",
+            "6",
+            "field"
+          ],
+          [
+            "a",
+            "7",
+            "field"
+          ],
+          [
+            "a",
+            "8",
+            "field"
+          ],
+          [
+            "a",
+            "9",
+            "field"
+          ],
+          [
+            "a",
+            "10",
+            "field"
+          ],
+          [
+            "a",
+            "11",
+            "field"
+          ],
+          [
+            "a",
+            "12",
+            "field"
+          ],
+          [
+            "a",
+            "13",
+            "field"
+          ],
+          [
+            "a",
+            "14",
+            "field"
+          ],
+          [
+            "a",
+            "15",
+            "field"
+          ],
+          [
+            "a",
+            "16",
+            "field"
+          ],
+          [
+            "a",
+            "17",
+            "field"
+          ],
+          [
+            "a",
+            "18",
+            "field"
+          ],
+          [
+            "a",
+            "19",
+            "field"
+          ],
+          [
+            "a",
+            "20",
+            "field"
+          ],
+          [
+            "a",
+            "21",
+            "field"
+          ],
+          [
+            "a",
+            "22",
+            "field"
+          ],
+          [
+            "a",
+            "23",
+            "field"
+          ],
+          [
+            "a",
+            "24",
+            "field"
+          ],
+          [
+            "a",
+            "25",
+            "field"
+          ],
+          [
+            "a",
+            "26",
+            "field"
+          ],
+          [
+            "a",
+            "27",
+            "field"
+          ],
+          [
+            "a",
+            "28",
+            "field"
+          ],
+          [
+            "a",
+            "29",
+            "field"
+          ],
+          [
+            "a",
+            "30",
+            "field"
+          ],
+          [
+            "a",
+            "31",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P16",
+      "kind": "relation",
+      "purpose": "foreign edge at depth limit rejects rather than leaking partial values",
+      "key": [
+        "a",
+        "0",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "0",
+            "field"
+          ],
+          "local"
+        ],
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "0",
+            "field"
+          ],
+          [
+            "a",
+            "1",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "1",
+            "field"
+          ],
+          [
+            "a",
+            "2",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "2",
+            "field"
+          ],
+          [
+            "a",
+            "3",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "3",
+            "field"
+          ],
+          [
+            "a",
+            "4",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "4",
+            "field"
+          ],
+          [
+            "a",
+            "5",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "5",
+            "field"
+          ],
+          [
+            "a",
+            "6",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "6",
+            "field"
+          ],
+          [
+            "a",
+            "7",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "7",
+            "field"
+          ],
+          [
+            "a",
+            "8",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "8",
+            "field"
+          ],
+          [
+            "a",
+            "9",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "9",
+            "field"
+          ],
+          [
+            "a",
+            "10",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "10",
+            "field"
+          ],
+          [
+            "a",
+            "11",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "11",
+            "field"
+          ],
+          [
+            "a",
+            "12",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "12",
+            "field"
+          ],
+          [
+            "a",
+            "13",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "13",
+            "field"
+          ],
+          [
+            "a",
+            "14",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "14",
+            "field"
+          ],
+          [
+            "a",
+            "15",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "15",
+            "field"
+          ],
+          [
+            "a",
+            "16",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "16",
+            "field"
+          ],
+          [
+            "a",
+            "17",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "17",
+            "field"
+          ],
+          [
+            "a",
+            "18",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "18",
+            "field"
+          ],
+          [
+            "a",
+            "19",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "19",
+            "field"
+          ],
+          [
+            "a",
+            "20",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "20",
+            "field"
+          ],
+          [
+            "a",
+            "21",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "21",
+            "field"
+          ],
+          [
+            "a",
+            "22",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "22",
+            "field"
+          ],
+          [
+            "a",
+            "23",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "23",
+            "field"
+          ],
+          [
+            "a",
+            "24",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "24",
+            "field"
+          ],
+          [
+            "a",
+            "25",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "25",
+            "field"
+          ],
+          [
+            "a",
+            "26",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "26",
+            "field"
+          ],
+          [
+            "a",
+            "27",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "27",
+            "field"
+          ],
+          [
+            "a",
+            "28",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "28",
+            "field"
+          ],
+          [
+            "a",
+            "29",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "29",
+            "field"
+          ],
+          [
+            "a",
+            "30",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "30",
+            "field"
+          ],
+          [
+            "a",
+            "31",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "31",
+            "field"
+          ],
+          [
+            "a",
+            "32",
+            "field"
+          ]
+        ],
+        [
+          [
+            "a",
+            "32",
+            "field"
+          ],
+          [
+            "b",
+            "private",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    },
+    {
+      "id": "P17",
+      "kind": "legacy",
+      "purpose": "legacy scalar rejects foreign traversal",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "b",
+            "private",
+            "field"
+          ],
+          "secret"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "b",
+            "private",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        "unknown",
+        []
+      ]
+    },
+    {
+      "id": "P18",
+      "kind": "legacy",
+      "purpose": "legacy scalar valid local traversal",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": "a",
+      "facts": [
+        [
+          [
+            "a",
+            "two",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          [
+            "a",
+            "two",
+            "field"
+          ]
+        ]
+      ],
+      "expected": [
+        "local",
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "P19",
+      "kind": "legacy",
+      "purpose": "legacy scalar missing scope fails closed",
+      "key": [
+        "a",
+        "one",
+        "field"
+      ],
+      "tenant": null,
+      "facts": [
+        [
+          [
+            "a",
+            "one",
+            "field"
+          ],
+          "local"
+        ]
+      ],
+      "edges": [],
+      "expected": [
+        "unknown",
+        []
+      ]
+    },
+    {
+      "id": "P20",
+      "kind": "resource_import",
+      "purpose": "fresh process loads resource while operational modules are prohibited",
+      "expected": true
+    },
+    {
+      "id": "P21",
+      "kind": "resource_contract",
+      "purpose": "consumer quantity defaults equal independently defined supported number mapping",
+      "expected": true
+    },
+    {
+      "id": "P22",
+      "kind": "invalid_resource",
+      "mutation": "number_order",
+      "purpose": "reject unsupported positional number mapping without composition",
+      "expected": "rejected"
+    },
+    {
+      "id": "P23",
+      "kind": "invalid_resource",
+      "mutation": "restriction_verb",
+      "purpose": "reject unsupported restriction contract without composition",
+      "expected": "rejected"
+    },
+    {
+      "id": "P24",
+      "kind": "wrapper",
+      "purpose": "scoped compatibility entry delegates to same relational owner and returns same denial",
+      "expected": [
+        {
+          "status": "invalid_scope"
+        },
+        []
+      ]
+    }
+  ]
+}

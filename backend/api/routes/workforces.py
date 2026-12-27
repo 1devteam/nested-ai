@@ -23,15 +23,18 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from backend.core.execution.profile import require_runtime
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.api.routes.auth import get_current_user
-from backend.database import get_db
+from backend.database import get_db, SessionLocal
 from backend.database.models import Agent, Workforce, WorkforceMember
 
 logger = logging.getLogger(__name__)
+
+from backend.core.execution.profile import current, token
 
 router = APIRouter(prefix="/api/v1/workforces", tags=["workforces"])
 
@@ -39,16 +42,6 @@ router = APIRouter(prefix="/api/v1/workforces", tags=["workforces"])
 # ---------------------------------------------------------------------------
 # Dependency helpers
 # ---------------------------------------------------------------------------
-
-
-def _get_workforce_coordinator():
-    """Lazy import to avoid circular dependency at module load time."""
-    try:
-        from backend.main import get_workforce_coordinator
-
-        return get_workforce_coordinator()
-    except Exception:
-        return None
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +99,7 @@ class WorkforceRunRequest(BaseModel):
     goal: str = Field(..., min_length=1, max_length=4000, description="Mission goal")
     pipeline_type: Optional[str] = Field(None, pattern="^(sequential|parallel|mixed)$")
     budget: Optional[float] = Field(None, ge=0.0)
+    deliverable: Optional[str] = Field(None, pattern="^verified_report$")
 
 
 class WorkforceMemberResponse(BaseModel):
@@ -200,8 +194,8 @@ async def create_workforce(
         id=f"wf_{uuid.uuid4().hex[:16]}",
         name=payload.name,
         description=payload.description,
-        tenant_id=current_user.tenant_id,
-        created_by=current_user.id,
+        tenant_id=current_user["tenant_id"],
+        created_by=current_user["user_id"],
         roles=[r.dict() for r in payload.roles],
         pipeline_type=payload.pipeline_type,
         default_budget=payload.default_budget,
@@ -216,7 +210,7 @@ async def create_workforce(
     db.commit()
     db.refresh(wf)
 
-    logger.info(f"Workforce created: {wf.id} by user {current_user.id}")
+    logger.info(f"Workforce created: {wf.id} by user {current_user['user_id']}")
     return _workforce_to_response(wf)
 
 
@@ -227,7 +221,7 @@ async def list_workforces(
     db: Session = Depends(get_db),
 ) -> List[WorkforceResponse]:
     """List all workforces for the current tenant."""
-    query = db.query(Workforce).filter(Workforce.tenant_id == current_user.tenant_id)
+    query = db.query(Workforce).filter(Workforce.tenant_id == current_user["tenant_id"])
     if not include_inactive:
         query = query.filter(Workforce.is_active.is_(True))
 
@@ -246,7 +240,7 @@ async def get_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -270,7 +264,7 @@ async def update_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -304,7 +298,7 @@ async def delete_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -334,7 +328,7 @@ async def add_member(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -349,7 +343,7 @@ async def add_member(
         db.query(Agent)
         .filter(
             Agent.id == payload.agent_id,
-            Agent.tenant_id == current_user.tenant_id,
+            Agent.tenant_id == current_user["tenant_id"],
         )
         .first()
     )
@@ -396,7 +390,9 @@ async def remove_member(
     """Remove a member from a workforce (soft-delete)."""
     member = (
         db.query(WorkforceMember)
+        .join(Workforce, WorkforceMember.workforce_id == Workforce.id)
         .filter(
+            Workforce.tenant_id == current_user["tenant_id"],
             WorkforceMember.id == member_id,
             WorkforceMember.workforce_id == workforce_id,
         )
@@ -432,7 +428,7 @@ async def run_workforce(
         db.query(Workforce)
         .filter(
             Workforce.id == workforce_id,
-            Workforce.tenant_id == current_user.tenant_id,
+            Workforce.tenant_id == current_user["tenant_id"],
             Workforce.is_active.is_(True),
         )
         .first()
@@ -443,61 +439,16 @@ async def run_workforce(
             detail=f"Workforce {workforce_id} not found or inactive",
         )
 
-    coordinator = _get_workforce_coordinator()
-    if not coordinator:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="WorkforceCoordinator is not available",
-        )
-
-    # Determine roles from workforce config
-    roles = [r.get("role") for r in (wf.roles or []) if r.get("role")]
-    pipeline_type = payload.pipeline_type or wf.pipeline_type
-    budget = payload.budget or wf.default_budget
-
-    # Update run stats
-    wf.total_runs += 1
-    wf.last_run_at = datetime.utcnow()
-    wf.updated_at = datetime.utcnow()
-    db.commit()
-
-    # Dispatch as background task so the HTTP response is immediate
-    async def _run_and_update():
-        result = await coordinator.run(
-            workforce_id=workforce_id,
-            goal=payload.goal,
-            tenant_id=current_user.tenant_id,
-            user_id=current_user.id,
-            roles=roles,
-            pipeline_type=pipeline_type,
-            budget=budget,
-        )
-        # Update success/failure counters
-        try:
-            wf_db = db.query(Workforce).filter(Workforce.id == workforce_id).first()
-            if wf_db:
-                if result.get("status") in ("completed",):
-                    wf_db.successful_runs += 1
-                else:
-                    wf_db.failed_runs += 1
-                db.commit()
-        except Exception as exc:
-            logger.warning(f"Failed to update workforce run stats: {exc}")
-
-    background_tasks.add_task(_run_and_update)
-
-    # Generate a deterministic run_id preview (coordinator will assign the real one)
-    preview_run_id = f"run_{uuid.uuid4().hex[:16]}"
-
-    return {
-        "message": "Workforce run started",
-        "workforce_id": workforce_id,
-        "run_id": preview_run_id,
-        "goal": payload.goal,
-        "roles": roles,
-        "pipeline_type": pipeline_type,
-        "status": "running",
-    }
+    require_runtime()
+    return await current().admit_workforce(
+        current_user,
+        token(),
+        wf,
+        payload.goal,
+        payload.pipeline_type or wf.pipeline_type,
+        payload.budget if payload.budget is not None else wf.default_budget,
+        deliverable=payload.deliverable,
+    )
 
 
 @router.get("/{workforce_id}/runs/{run_id}")
@@ -512,25 +463,5 @@ async def get_run_status(
     The WorkforceCoordinator holds in-memory run state. For completed runs,
     the full output and sub-mission results are returned.
     """
-    coordinator = _get_workforce_coordinator()
-    if not coordinator:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="WorkforceCoordinator is not available",
-        )
-
-    run = coordinator.get_run(run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Run {run_id} not found",
-        )
-
-    # Tenant isolation check
-    if run.get("tenant_id") != current_user.tenant_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied",
-        )
-
-    return run
+    require_runtime()
+    return current().workforce_view(current_user, workforce_id, run_id)

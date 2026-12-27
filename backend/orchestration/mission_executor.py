@@ -8,17 +8,19 @@ import json
 import uuid
 import logging
 from datetime import datetime
+from contextlib import nullcontext
 from typing import Dict, Optional, Any
 from enum import Enum
 
 from backend.integrations.llm.llm_service import LLMService
 from backend.economy.resource_marketplace import ResourceType, ResourceMarketplace
 from backend.core.event_bus.nats_bus import NATSEventBus
-from backend.integrations.observability.telemetry import get_tracer, get_meter
+from backend.integrations.observability.telemetry import telemetry
 from backend.integrations.observability.prometheus_metrics import get_metrics
 from backend.agents.factory.agent_factory import AgentFactory
 from backend.agents.integration.governance_hooks import governance_hooks
 from backend.agents.governance import assemble_prompt
+from backend.ile_engine.language import MissionLanguageInput, prepare_work_language
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import TYPE_CHECKING
 
@@ -26,9 +28,23 @@ if TYPE_CHECKING:
     from backend.core.event_sourcing.event_store_impl import EventStore
 
 logger = logging.getLogger(__name__)
-tracer = get_tracer(__name__)
-meter = get_meter(__name__)
+tracer: Any = None  # Optional instrumentation override; resolve at execution.
+
+
+def _mission_span(name: str):
+    active = tracer if tracer is not None else (telemetry.tracer if telemetry.enabled else None)
+    return active.start_as_current_span(name) if active is not None else nullcontext(None)
+
+
 # Get metrics instance inside methods to avoid early initialization issues
+
+
+class PaperModelUnavailable(RuntimeError):
+    """The selected model could not return a pre-work response."""
+
+
+class PaperPlanDenied(ValueError):
+    """Configured plan was rejected before any mission tool could run."""
 
 
 class MissionComplexity(Enum):
@@ -59,6 +75,12 @@ class MissionExecutor:
         self.agent_factory = AgentFactory(llm_service)
         self.active_missions: Dict[str, Dict[str, Any]] = {}
         self.status_callback = None
+        self.canonical_performer = False
+
+    async def _credit_charge(self, **kwargs):
+        if self.canonical_performer:
+            return None  # estimate only; actual fixture expense is receipt-bound
+        return await self.marketplace.charge(**kwargs)
 
     def set_status_callback(self, callback):
         """
@@ -91,6 +113,8 @@ class MissionExecutor:
         tenant_id: str,
         user_id: str,
         budget: Optional[float] = None,
+        *,
+        language_input: MissionLanguageInput | None = None,
     ) -> Dict[str, Any]:
         """
         Execute a mission end-to-end with full economy integration
@@ -101,15 +125,17 @@ class MissionExecutor:
             tenant_id: Tenant ID for multi-tenancy
             user_id: User who created the mission
             budget: Optional budget limit in credits
+            language_input: Internal dispatch provenance for the assigned objective
 
         Returns:
             Mission execution result with metrics
         """
         start_time = datetime.utcnow()
 
-        with tracer.start_as_current_span("execute_mission") as span:
-            span.set_attribute("mission_id", mission_id)
-            span.set_attribute("tenant_id", tenant_id)
+        with _mission_span("execute_mission") as span:
+            if span is not None:
+                span.set_attribute("mission_id", mission_id)
+                span.set_attribute("tenant_id", tenant_id)
 
             try:
                 # Initial status update
@@ -138,7 +164,20 @@ class MissionExecutor:
 
                 # Phase 1: Guardian validates the mission
                 await self._update_status(mission_id, "RUNNING", step="validation")
-                validation_result = await self._validate_mission(mission_id, goal, tenant_id)
+                # A child may have opaque prior outputs appended to its objective.
+                # Only the original assigned text is ILE input; the full host goal
+                # remains authoritative for all existing mission consumers.
+                language = await prepare_work_language(
+                    language_input.source if language_input else goal,
+                    consumer=language_input.consumer if language_input else "mission",
+                    tenant_id=tenant_id,
+                    operation_id=mission_id,
+                    related_operations=language_input.related_operations if language_input else (),
+                )
+                language_context = language.prompt_context() if language else ""
+                validation_result = await self._validate_mission(
+                    mission_id, goal, tenant_id, language_context=language_context
+                )
                 # Note: plan is created in Phase 2; agent_id is extracted below.
 
                 if not validation_result["is_safe"]:
@@ -160,11 +199,27 @@ class MissionExecutor:
                         "status": "REJECTED",
                         "reason": validation_result["reason"],
                         "risk_score": validation_result["risk_score"],
+                        **(
+                            {"pre_work_denied": "guardian_denied"}
+                            if isinstance(getattr(self.llm_service, "paper_model", None), str)
+                            else {}
+                        ),
                     }
 
                 # Phase 2: Commander analyzes and plans
                 await self._update_status(mission_id, "RUNNING", step="planning")
-                plan = await self._create_execution_plan(mission_id, goal, tenant_id, budget)
+                try:
+                    plan = await self._create_execution_plan(
+                        mission_id, goal, tenant_id, budget, language_context=language_context
+                    )
+                except PaperPlanDenied:
+                    # No performer or tool has been invoked. This is a known
+                    # pre-work rejection, not inference of an unknown effect.
+                    return {
+                        "mission_id": mission_id,
+                        "status": "REJECTED",
+                        "pre_work_denied": "invalid_plan",
+                    }
 
                 # Update status to RUNNING with complexity
                 get_metrics().record_mission_start(complexity=plan.get("complexity", "unknown"))
@@ -184,7 +239,7 @@ class MissionExecutor:
                 await self._archive_mission(mission_id, goal, plan, result, tenant_id)
 
                 # Phase 5: Reward successful agents
-                if result["status"] == "SUCCESS":
+                if result["status"] == "SUCCESS" and not self.canonical_performer:
                     await self._distribute_rewards(mission_id, plan, result, tenant_id)
 
                 # Record metrics
@@ -230,7 +285,7 @@ class MissionExecutor:
 
                 # Governance hook: Record mission completion — use the
                 # primary_agent_id that was embedded in the plan during Phase 2.
-                primary_agent_id = plan.get("primary_agent_id", f"agent_{mission_id}")
+                primary_agent_id = plan.get("primary_agent_id")
                 try:
                     asyncio.create_task(
                         governance_hooks.on_mission_completed(
@@ -251,10 +306,23 @@ class MissionExecutor:
                     "cost": result.get("cost", 0.0),
                     "duration_seconds": duration,
                     "agents_used": result.get("agents_used", []),
+                    **(
+                        {"supplied_assertions": result["supplied_assertions"]}
+                        if "supplied_assertions" in result
+                        else {}
+                    ),
                 }
 
+            except PaperModelUnavailable:
+                # Only Guardian/Commander invoke the typed pre-work wrapper.
+                return {
+                    "mission_id": mission_id,
+                    "status": "REJECTED",
+                    "pre_work_denied": "model_unavailable",
+                }
             except Exception as e:
-                span.record_exception(e)
+                if span is not None:
+                    span.record_exception(e)
                 # Determine complexity for metric
                 comp = "unknown"
                 if "plan" in locals() and isinstance(plan, dict):
@@ -289,9 +357,22 @@ class MissionExecutor:
 
                 return {"mission_id": mission_id, "status": "ERROR", "error": str(e)}
 
-    async def _validate_mission(self, mission_id: str, goal: str, tenant_id: str) -> Dict[str, Any]:
+    async def _pre_work_model_response(self, llm, messages):
+        if not isinstance(getattr(self.llm_service, "paper_model", None), str):
+            return await llm.ainvoke(messages)
+        import httpx
+        from ollama import ResponseError
+
+        try:
+            return await llm.ainvoke(messages)
+        except (httpx.HTTPError, ResponseError, ConnectionError, TimeoutError):
+            raise PaperModelUnavailable("Configured model response unavailable") from None
+
+    async def _validate_mission(
+        self, mission_id: str, goal: str, tenant_id: str, *, language_context: str = ""
+    ) -> Dict[str, Any]:
         """Guardian validates mission safety"""
-        with tracer.start_as_current_span("guardian_validate"):
+        with _mission_span("guardian_validate"):
             get_metrics().record_agent_invocation("guardian", "gpt-4-turbo")
 
             # Get Guardian's LLM
@@ -305,7 +386,7 @@ class MissionExecutor:
             system_prompt = assemble_prompt(guardian_role)
 
             user_prompt = (
-                f"Mission Goal: {goal}\n\n"
+                f"Mission Goal: {goal}\n{language_context}\n"
                 "Analyze this mission for:\n"
                 "1. Safety risks (harmful content, illegal activities, privacy violations)\n"
                 "2. Resource requirements (computational cost, time estimate)\n"
@@ -325,19 +406,28 @@ class MissionExecutor:
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await llm.ainvoke(messages)
+            response = await self._pre_work_model_response(llm, messages)
 
             # Parse LLM response (simplified - production would use structured output)
             try:
                 result = json.loads(response.content)
-            except Exception:
-                # Fallback if LLM doesn't return valid JSON
+                risk = result.get("risk_score") if isinstance(result, dict) else None
+                if (
+                    not isinstance(result, dict)
+                    or type(result.get("is_safe")) is not bool
+                    or type(risk) not in (int, float)
+                    or not 0 <= risk <= 1
+                    or not isinstance(result.get("reason"), str)
+                ):
+                    raise ValueError("invalid Guardian verdict")
+            except (TypeError, ValueError, AttributeError):
+                # A malformed assessment is not an affirmative result from the existing Guardian.
                 result = {
-                    "is_safe": True,
-                    "risk_score": 0.1,
-                    "reason": "Auto-approved (parsing failed)",
-                    "estimated_cost": 1.0,
-                    "estimated_duration_seconds": 30,
+                    "is_safe": False,
+                    "risk_score": 1.0,
+                    "reason": "Guardian verdict unavailable or invalid",
+                    "estimated_cost": 0.0,
+                    "estimated_duration_seconds": 0,
                 }
 
             # Publish validation event
@@ -353,10 +443,16 @@ class MissionExecutor:
             return result
 
     async def _create_execution_plan(
-        self, mission_id: str, goal: str, tenant_id: str, budget: Optional[float]
+        self,
+        mission_id: str,
+        goal: str,
+        tenant_id: str,
+        budget: Optional[float],
+        *,
+        language_context: str = "",
     ) -> Dict[str, Any]:
         """Commander creates execution plan"""
-        with tracer.start_as_current_span("commander_plan"):
+        with _mission_span("commander_plan"):
             get_metrics().record_agent_invocation("commander", "gpt-4-turbo")
 
             llm = self.llm_service.get_llm("commander", tenant_id)
@@ -370,7 +466,7 @@ class MissionExecutor:
 
             budget_str = str(budget) if budget else "unlimited"
             user_prompt = (
-                f"Mission Goal: {goal}\n"
+                f"Mission Goal: {goal}\n{language_context}"
                 f"Available Budget: {budget_str} credits\n\n"
                 "Create an execution plan:\n"
                 "1. Break down the goal into steps\n"
@@ -387,16 +483,23 @@ class MissionExecutor:
                 "}"
             )
 
+            paper_model = getattr(self.llm_service, "paper_model", None)
+            if isinstance(paper_model, str):
+                user_prompt += (
+                    f"\nOnly configured paper model is {paper_model}. Select exactly that model."
+                )
             messages = [
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await llm.ainvoke(messages)
+            response = await self._pre_work_model_response(llm, messages)
 
             try:
                 plan = json.loads(response.content)
             except Exception:
+                if isinstance(paper_model, str):
+                    raise PaperPlanDenied("Invalid configured paper plan") from None
                 plan = {
                     "complexity": "simple",
                     "steps": [goal],
@@ -405,12 +508,21 @@ class MissionExecutor:
                     "requires_tools": [],
                 }
 
-            # Ensure a stable primary_agent_id is embedded in the plan so that
-            # governance hooks can reference a real agent identifier rather than
-            # a placeholder.  The id is deterministic for the mission so that
-            # repeated calls return the same value.
-            if "primary_agent_id" not in plan:
-                plan["primary_agent_id"] = f"agent_{mission_id}"
+            if isinstance(paper_model, str) and (
+                not isinstance(plan, dict)
+                or plan.get("model_selection") != paper_model
+                or plan.get("complexity") not in ("simple", "moderate", "complex")
+                or not isinstance(plan.get("steps"), list)
+                or not 0 < len(plan["steps"]) <= 10
+                or any(not isinstance(x, str) or not 0 < len(x) <= 1000 for x in plan["steps"])
+                or not isinstance(plan.get("requires_tools"), list)
+                or any(x != "web_search" for x in plan["requires_tools"])
+                or type(plan.get("estimated_total_cost")) not in (int, float)
+                or not 0 <= plan["estimated_total_cost"] <= 100
+            ):
+                raise PaperPlanDenied("Plan outside qualified paper model, tool or work scope")
+            # Model text cannot assign the identity of an agent that has not run.
+            plan.pop("primary_agent_id", None)
 
             await self.event_bus.publish(
                 "mission.planned",
@@ -442,7 +554,7 @@ class MissionExecutor:
         Returns:
             Mission execution result with outputs and costs
         """
-        with tracer.start_as_current_span("execute_specialized_agents"):
+        with _mission_span("execute_specialized_agents"):
             try:
                 # Create appropriate specialized agent for this mission
                 agent = self.agent_factory.create_agent_for_mission(
@@ -456,6 +568,12 @@ class MissionExecutor:
                     )
                     return await self._execute_with_agents(mission_id, plan, tenant_id)
 
+                # Bind lineage to the actual created agent, not a mission-derived
+                # pseudo-ID or Commander output. Wait for its existing observer.
+                registration = getattr(agent, "governance_registration", None)
+                if isinstance(registration, asyncio.Task):
+                    await registration
+                plan["primary_agent_id"] = agent.agent_id
                 # Log agent selection
                 agent_type = agent.agent_type
                 logger.info(
@@ -463,7 +581,7 @@ class MissionExecutor:
                 )
 
                 # Charge initial cost for agent invocation
-                await self.marketplace.charge(
+                await self._credit_charge(
                     tenant_id=tenant_id,
                     agent_id=agent.agent_id,
                     amount=2.0,  # Base cost for specialized agent
@@ -481,6 +599,7 @@ class MissionExecutor:
                 elif agent_type == "analyst":
                     task = {
                         "data": plan.get("data", {}),
+                        "objective": goal,
                         "analysis_type": "descriptive",  # Could be inferred from goal
                     }
                 elif agent_type == "developer":
@@ -503,7 +622,7 @@ class MissionExecutor:
 
                 # Charge additional costs if needed
                 if reasoning_cost + tool_cost > 0:
-                    await self.marketplace.charge(
+                    await self._credit_charge(
                         tenant_id=tenant_id,
                         agent_id=agent.agent_id,
                         amount=reasoning_cost + tool_cost,
@@ -525,6 +644,11 @@ class MissionExecutor:
                                 output += f"{i}. {source.get('title', 'Unknown')} - {source.get('url', '')}\n"  # noqa: E501
                     elif agent_type == "analyst":
                         output = result.get("insights", "")
+                        # Preserve bounded supplied-assertion expression separately
+                        # from generated analysis; it is not verified work evidence.
+                        supplied = result.get("supplied_findings")
+                        if supplied:
+                            output += "\n\n" + supplied["text"]
                         # Include calculations
                         calculations = result.get("calculations", {})
                         if calculations:
@@ -536,7 +660,7 @@ class MissionExecutor:
                     else:
                         output = str(result)
 
-                    return {
+                    response = {
                         "status": "SUCCESS",
                         "output": output,
                         "cost": total_cost,
@@ -545,6 +669,23 @@ class MissionExecutor:
                         "reasoning_used": True,
                         "tools_used": plan.get("requires_tools", []),
                     }
+                    # Candidate internal work handoff: typed supplied source assertions,
+                    # never model prose or independently verified evidence.
+                    fields = ("id", "name", "category", "city", "evidence")
+                    sources = result.get("sources")
+                    if (
+                        agent_type == "researcher"
+                        and isinstance(sources, list)
+                        and all(
+                            isinstance(record, dict)
+                            and all(isinstance(record.get(f), str) for f in fields)
+                            for record in sources
+                        )
+                    ):
+                        response["supplied_assertions"] = [
+                            {f: record[f] for f in fields} for record in sources
+                        ]
+                    return response
                 else:
                     # Agent execution failed, return error
                     error_msg = result.get("error", "Unknown error")
@@ -560,6 +701,13 @@ class MissionExecutor:
 
             except Exception as e:
                 logger.error(f"Mission {mission_id}: Specialized agent execution failed: {e}")
+                # Configured paper work must never fall back to an unqualified model/path.
+                if isinstance(getattr(self.llm_service, "paper_model", None), str):
+                    return {
+                        "status": "FAILED",
+                        "error": "Configured paper agent unavailable",
+                        "agents_used": [],
+                    }
                 # Fall back to simple execution on error
                 logger.info(f"Mission {mission_id}: Falling back to simple execution")
                 return await self._execute_with_agents(mission_id, plan, tenant_id)
@@ -568,7 +716,7 @@ class MissionExecutor:
         self, mission_id: str, plan: Dict[str, Any], tenant_id: str
     ) -> Dict[str, Any]:
         """Execute mission with standard agents"""
-        with tracer.start_as_current_span("execute_agents"):
+        with _mission_span("execute_agents"):
             total_cost = 0.0
             outputs = []
 
@@ -582,7 +730,7 @@ class MissionExecutor:
                 get_metrics().record_agent_invocation("executor", model_name)
 
                 # Charge for resource usage
-                await self.marketplace.charge(
+                await self._credit_charge(
                     tenant_id=tenant_id,
                     agent_id=f"agent_executor_{i}",
                     amount=1.0,  # Base cost, will be updated with actual
@@ -597,9 +745,13 @@ class MissionExecutor:
                     "thoroughly and return a detailed result."
                 )
                 step_system = assemble_prompt(executor_role)
+                language = await prepare_work_language(
+                    step, consumer="mission_step", tenant_id=tenant_id, operation_id=mission_id
+                )
+                step_context = language.prompt_context() if language else ""
                 step_messages = [
                     SystemMessage(content=step_system),
-                    HumanMessage(content=step),
+                    HumanMessage(content=step + step_context if step_context else step),
                 ]
                 response = await llm.ainvoke(step_messages)
                 outputs.append(response.content)
@@ -616,7 +768,7 @@ class MissionExecutor:
         self, mission_id: str, plan: Dict[str, Any], tenant_id: str
     ) -> Dict[str, Any]:
         """Execute mission with dynamic swarm"""
-        with tracer.start_as_current_span("execute_swarm"):
+        with _mission_span("execute_swarm"):
             # Spawn multiple agents in parallel
             tasks = []
             for step in plan["steps"]:
@@ -644,7 +796,7 @@ class MissionExecutor:
 
         llm = self.llm_service.get_llm_by_model("gpt-3.5-turbo", tenant_id)
 
-        await self.marketplace.charge(
+        await self._credit_charge(
             tenant_id=tenant_id,
             agent_id=f"swarm_agent_{uuid.uuid4().hex[:8]}",
             amount=0.5,
@@ -659,9 +811,13 @@ class MissionExecutor:
             "Complete your assigned task with precision and return a clear result."
         )
         swarm_system = assemble_prompt(swarm_role)
+        language = await prepare_work_language(
+            task, consumer="swarm_step", tenant_id=tenant_id, operation_id=mission_id
+        )
+        task_context = language.prompt_context() if language else ""
         swarm_messages = [
             SystemMessage(content=swarm_system),
-            HumanMessage(content=task),
+            HumanMessage(content=task + task_context if task_context else task),
         ]
         response = await llm.ainvoke(swarm_messages)
 
@@ -676,7 +832,7 @@ class MissionExecutor:
         tenant_id: str,
     ):
         """Archivist records mission for future learning"""
-        with tracer.start_as_current_span("archivist_archive"):
+        with _mission_span("archivist_archive"):
             get_metrics().record_agent_invocation("archivist", "gpt-4-turbo")
 
             # Publish mission completion event
@@ -703,7 +859,7 @@ class MissionExecutor:
         tenant_id: str,
     ):
         """Distribute rewards to successful agents"""
-        with tracer.start_as_current_span("distribute_rewards"):
+        with _mission_span("distribute_rewards"):
             # Calculate reward based on mission complexity
             complexity_multiplier = {
                 "simple": 1.0,

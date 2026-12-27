@@ -1,0 +1,10 @@
+{
+  "purpose": "Independent public evidence import for read-only paper qualification; no live runtime discovery, contact, payment or credential.",
+  "retrieved_utc": "2026-12-26",
+  "records": [
+    {"id": "public:houk", "name": "Houk Air Conditioning", "category": "hvac companies", "city": "Houston", "evidence": "https://houkac.com/service-areas/houston/"},
+    {"id": "public:housepro", "name": "House Pro Air Conditioning", "category": "hvac companies", "city": "Houston", "evidence": "https://www.houseproac.com/"},
+    {"id": "public:missionac", "name": "Mission Air Conditioning and Plumbing", "category": "hvac companies", "city": "Houston", "evidence": "https://www.missionac.com/"}
+  ],
+  "verification": "Read the companies' own public pages on 2026-12-26. Each stated it provides HVAC/heating and cooling services in Houston and listed a Houston office or address. Not a license, incorporation, performance, or lead-quality qualification. No personal records collected; no outreach."
+}

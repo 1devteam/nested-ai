@@ -57,7 +57,10 @@ def get_client() -> httpx.Client:
     headers = {}
     if config.get("token"):
         headers["Authorization"] = f"Bearer {config['token']}"
-    return httpx.Client(base_url=config.get("api_url", DEFAULT_API_URL), headers=headers, timeout=30.0)
+    url=config.get("api_url", DEFAULT_API_URL)
+    # A loopback endpoint should not send its credential through an ambient proxy.
+    local=httpx.URL(url).host in ("127.0.0.1","localhost","::1")
+    return httpx.Client(base_url=url, headers=headers, timeout=30.0,trust_env=not local)
 
 
 # ============================================================================
@@ -111,6 +114,22 @@ def config(
         cfg["api_url"] = api_url
         save_config(cfg)
         console.print(f"[green]✅ API URL set to: {api_url}[/green]")
+
+
+@app.command("enterprise")
+def enterprise():
+    """Read the canonical scoped enterprise projection as JSON; no effects."""
+    try:
+        with get_client() as client:
+            response=client.get("/api/v1/revenue/dashboard")
+            response.raise_for_status()
+            result=response.json().get("enterprise")
+            if not isinstance(result,dict):raise ValueError("Enterprise projection unavailable")
+            typer.echo(json.dumps(result,indent=2))
+    except (httpx.HTTPError, ValueError) as exc:
+        detail=f"HTTP {exc.response.status_code}" if isinstance(exc,httpx.HTTPStatusError) else type(exc).__name__
+        typer.echo(f"Enterprise projection unavailable or unauthorized ({detail}).",err=True)
+        raise typer.Exit(1)
 
 
 # ============================================================================

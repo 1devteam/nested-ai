@@ -107,3 +107,8 @@ env/
 
 # Archive
 archive/
+
+# Dedicated A1 local operator state (private passwords, receipts, logs).
+.a1-local/
+
+.a1-local-native/

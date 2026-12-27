@@ -3,17 +3,17 @@ Economy API Routes
 Handles agent credit management, transactions, and marketplace operations
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime
 
-from backend.economy.resource_marketplace import ResourceMarketplace
-from backend.models.domain.user import User
-from backend.middleware.auth.auth_middleware import get_current_user
+from backend.api.routes.auth import get_current_user
+from backend.database.models import Agent
+from backend.database.session import SessionLocal
+from backend.core.execution.profile import require_runtime
 
 router = APIRouter(prefix="/api/v1/economy", tags=["economy"])
-marketplace = ResourceMarketplace()
 
 
 class AgentBalance(BaseModel):
@@ -22,6 +22,7 @@ class AgentBalance(BaseModel):
     agent_id: str
     balance: float
     tenant_id: str
+    provenance: str = "host_resource_credit_balance_read_only"
 
 
 class Transaction(BaseModel):
@@ -40,72 +41,53 @@ class EconomyStats(BaseModel):
     """Tenant economy statistics"""
 
     total_balance: float
-    total_transactions: int
+    total_transactions: Optional[int] = None
     total_agents: int
     avg_balance_per_agent: float
-    total_spent_today: float = 0.0
-    total_earned_today: float = 0.0
-    average_cost_per_mission: float = 0.0
+    total_spent_today: Optional[float] = None
+    total_earned_today: Optional[float] = None
+    average_cost_per_mission: Optional[float] = None
     most_expensive_agent: Optional[str] = None
     most_profitable_agent: Optional[str] = None
+    credit_history_complete: bool = False
+
+
+def _balances(user):
+    require_runtime()
+    with SessionLocal() as db:
+        return [
+            AgentBalance(agent_id=a.id, tenant_id=a.tenant_id, balance=a.credit_balance)
+            for a in db.query(Agent).filter_by(tenant_id=user["tenant_id"]).all()
+        ]
 
 
 @router.get("/balance", response_model=List[AgentBalance])
-async def get_agent_balances(current_user: User = Depends(get_current_user)):
-    """Get all agent balances for the current tenant"""
-    balances = await marketplace.get_tenant_balances(current_user.tenant_id)
-    return [
-        AgentBalance(
-            agent_id=agent_id,
-            balance=balance["balance"],
-            tenant_id=current_user.tenant_id,
-        )
-        for agent_id, balance in balances.items()
-    ]
+async def get_agent_balances(user: dict = Depends(get_current_user)):
+    return _balances(user)
 
 
 @router.get("/transactions", response_model=List[Transaction])
 async def get_transactions(
-    agent_id: Optional[str] = None,
-    limit: int = 100,
-    current_user: User = Depends(get_current_user),
+    agent_id: Optional[str] = None, limit: int = 100, user: dict = Depends(get_current_user)
 ):
-    """Get transaction history for the tenant or specific agent"""
-    transactions = await marketplace.get_transactions(
-        current_user.tenant_id, agent_id=agent_id, limit=limit
+    require_runtime()
+    raise HTTPException(
+        503, "Durable resource-credit history not reconciled; paper treasury is separate"
     )
-    return [
-        Transaction(
-            transaction_id=tx["id"],
-            agent_id=tx["agent_id"],
-            type=tx["type"],
-            amount=tx["amount"],
-            resource_type=tx["resource_type"],
-            mission_id=tx.get("mission_id"),
-            timestamp=tx["timestamp"],
-        )
-        for tx in transactions
-    ]
 
 
 @router.post("/top-up")
-async def top_up_credits(
-    amount: float = Query(..., gt=0, description="Amount of credits to add"),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Add credits to the tenant's economy
-    In production, this would integrate with a payment processor
-    """
-    await marketplace.add_tenant_credits(current_user.tenant_id, amount)
-    return {
-        "message": f"Added {amount} credits to tenant {current_user.tenant_id}",
-        "new_balance": await marketplace.get_tenant_total_balance(current_user.tenant_id),
-    }
+async def top_up_credits(amount: float = Query(..., gt=0), user: dict = Depends(get_current_user)):
+    require_runtime()
+    raise HTTPException(409, "No arbitrary credit replenishment; no cash conversion")
 
 
 @router.get("/stats", response_model=EconomyStats)
-async def get_economy_stats(current_user: User = Depends(get_current_user)):
-    """Get economy statistics for the tenant"""
-    stats = await marketplace.get_tenant_stats(current_user.tenant_id)
-    return EconomyStats(**stats)
+async def get_economy_stats(user: dict = Depends(get_current_user)):
+    balances = _balances(user)
+    total = sum(b.balance for b in balances)
+    return EconomyStats(
+        total_balance=total,
+        total_agents=len(balances),
+        avg_balance_per_agent=total / len(balances) if balances else 0,
+    )

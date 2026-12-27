@@ -1,5 +1,8 @@
 # Understanding Mission Results
 
+> **Legacy/reference guide (2026-12-26 review).** The examples below describe an earlier OmniPath/Citadel interface or procedure. Verify routes, commands, configuration, and permissions against the exact checkout and running environment before use. This is not a current deployment or capability certification. Start with the [current documentation index](../README.md).
+
+
 Once a mission is complete, understanding its output and the process that generated it is crucial. This guide covers how to access and interpret mission results in OmniPath.
 
 ## Accessing Mission Output

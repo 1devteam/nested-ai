@@ -37,6 +37,8 @@ class PolicyRepository(BaseRepository[GovernancePolicy]):
         applies_to: Optional[List[str]] = None,
         conditions: Optional[Dict[str, Any]] = None,
         actions: Optional[Dict[str, Any]] = None,
+        *,
+        commit: bool = True,
     ) -> GovernancePolicy:
         """
         Create governance policy
@@ -57,7 +59,7 @@ class PolicyRepository(BaseRepository[GovernancePolicy]):
         Returns:
             Created GovernancePolicy instance
         """
-        return self.create(
+        values = dict(
             id=id,
             name=name,
             description=description,
@@ -70,6 +72,12 @@ class PolicyRepository(BaseRepository[GovernancePolicy]):
             created_by=created_by,
             tenant_id=tenant_id,
         )
+        if commit:
+            return self.create(**values)
+        row = GovernancePolicy(**values)
+        self.db.add(row)
+        self.db.flush()
+        return row
 
     def get_active_policies(
         self, tenant_id: str, applies_to: Optional[str] = None
@@ -125,41 +133,115 @@ class PolicyRepository(BaseRepository[GovernancePolicy]):
             .all()
         )
 
-    def activate_policy(self, policy_id: str) -> GovernancePolicy:
-        """
-        Activate policy
+    def policy_view(self, row):
+        """The persisted row is authoritative; native policy rules share its state."""
+        data = dict(row.rules)
+        data["status"] = (
+            "deprecated"
+            if row.status in (PolicyStatus.INACTIVE, PolicyStatus.ARCHIVED)
+            else row.status.value
+        )
+        data["storage_status"] = row.status.value
+        data["priority"] = row.priority
+        data["applies_to"] = row.applies_to or []
+        return data
 
-        Args:
-            policy_id: Policy ID
+    def _set_state(self, policy_id, status):
+        row = self.get_or_raise(policy_id)
+        row.status = status
+        row.rules = {
+            **row.rules,
+            "status": (
+                "deprecated"
+                if status in (PolicyStatus.INACTIVE, PolicyStatus.ARCHIVED)
+                else status.value
+            ),
+        }
+        self.db.commit()
+        self.db.refresh(row)
+        return row
 
-        Returns:
-            Updated GovernancePolicy instance
-        """
-        return self.update(policy_id, status=PolicyStatus.ACTIVE)
+    def activate_policy(self, policy_id):
+        return self._set_state(policy_id, PolicyStatus.ACTIVE)
 
-    def deactivate_policy(self, policy_id: str) -> GovernancePolicy:
-        """
-        Deactivate policy
+    def deactivate_policy(self, policy_id):
+        return self._set_state(policy_id, PolicyStatus.INACTIVE)
 
-        Args:
-            policy_id: Policy ID
+    def archive_policy(self, policy_id):
+        return self._set_state(policy_id, PolicyStatus.ARCHIVED)
 
-        Returns:
-            Updated GovernancePolicy instance
-        """
-        return self.update(policy_id, status=PolicyStatus.INACTIVE)
+    def transition_scoped(self, tenant, principal, policy_id, revision, action, updates=None):
+        """One selected native policy mutation owner. The API has already
+        authenticated role and acquired the existing tenant governance lock.
+        A separate reviewer must activate or retire policy; audit commits with it."""
+        import uuid
+        from backend.core.execution.identity import fingerprint
+        from backend.database.repositories.audit_repository import AuditRepository
 
-    def archive_policy(self, policy_id: str) -> GovernancePolicy:
-        """
-        Archive policy
-
-        Args:
-            policy_id: Policy ID
-
-        Returns:
-            Updated GovernancePolicy instance
-        """
-        return self.update(policy_id, status=PolicyStatus.ARCHIVED)
+        row = (
+            self.db.query(GovernancePolicy)
+            .filter_by(id=policy_id, tenant_id=tenant)
+            .with_for_update()
+            .first()
+        )
+        if row is None:
+            return None
+        before = self.policy_view(row)
+        if before.get("immutable") or fingerprint(before) != revision:
+            raise ValueError("Immutable or changed policy revision")
+        data = dict(before)
+        data.pop("storage_status", None)
+        if action == "edit":
+            if row.status != PolicyStatus.DRAFT:
+                raise ValueError("Edit a draft, never an active policy")
+            data.update(updates or {})
+            data["updated_by"] = principal
+        else:
+            if principal in (row.created_by, before.get("updated_by")):
+                raise ValueError("Policy requires an independent reviewer")
+            if action == "activate" and row.status == PolicyStatus.DRAFT:
+                row.status = PolicyStatus.ACTIVE
+                data["status"] = "active"
+            elif action == "deactivate" and row.status == PolicyStatus.ACTIVE:
+                row.status = PolicyStatus.INACTIVE
+                data["status"] = "deprecated"
+            elif action == "archive" and row.status in (PolicyStatus.DRAFT, PolicyStatus.INACTIVE):
+                row.status = PolicyStatus.ARCHIVED
+                data["status"] = "deprecated"
+            else:
+                raise ValueError("Invalid policy lifecycle transition")
+        data["updated_at"] = datetime.utcnow().isoformat()
+        data["version"] = str(uuid.uuid4())
+        row.name = data["name"]
+        row.description = data["description"]
+        row.applies_to = data.get("applies_to", [])
+        row.priority = data.get("priority", 0)
+        row.rules = data
+        row.conditions = data.get("conditions", [])
+        row.actions = data.get("actions", [])
+        self.db.flush()
+        after = self.policy_view(row)
+        AuditRepository(self.db).create_event(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant,
+            event_type="policy_transition",
+            event_category="compliance",
+            severity="info",
+            actor_id=principal,
+            actor_type="user",
+            outcome="success",
+            event_data={
+                "policy_id": policy_id,
+                "action": action,
+                "before_revision": fingerprint(before),
+                "after_revision": fingerprint(after),
+                "before": before,
+                "after": after,
+            },
+            commit=False,
+        )
+        self.db.commit()
+        return row
 
     def update_priority(self, policy_id: str, priority: int) -> GovernancePolicy:
         """

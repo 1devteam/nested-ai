@@ -11,7 +11,6 @@ import logging
 from datetime import datetime
 
 try:
-    import nats
     from nats.aio.client import Client as NATS
     from nats.js import JetStreamContext
 
@@ -50,8 +49,16 @@ class NATSEventBus:
     code changes at the call site.
     """
 
-    def __init__(self, nats_url: str = "nats://localhost:4222"):
+    def __init__(
+        self,
+        nats_url: str = "nats://localhost:4222",
+        *,
+        connect_budget: float = 3.0,
+        max_reconnect_attempts: int = 10,
+    ):
         self.nats_url = nats_url
+        self.connect_budget = connect_budget
+        self.max_reconnect_attempts = max_reconnect_attempts
         self.nc: Optional[NATS] = None
         self.js: Optional[JetStreamContext] = None
         self._subscribers: Dict[str, list] = {}
@@ -74,19 +81,34 @@ class NATSEventBus:
             self._connected = True
             return
 
+        client = NATS()
         try:
-            self.nc = await nats.connect(self.nats_url)
-            self.js = self.nc.jetstream()
+            await asyncio.wait_for(
+                client.connect(
+                    servers=self.nats_url,
+                    connect_timeout=self.connect_budget,
+                    max_reconnect_attempts=self.max_reconnect_attempts,
+                ),
+                timeout=self.connect_budget,
+            )
+            self.nc = client
+            self.js = client.jetstream()
             self._connected = True
-            logger.info(f"Connected to NATS at {self.nats_url}")
-
-            # Create streams for different event types
-            await self._setup_streams()
-
-        except Exception as e:
-            logger.error(f"Failed to connect to NATS: {e}")
-            logger.info("Falling back to in-memory stub mode")
-            self._connected = True  # Continue in stub mode
+            logger.info("Connected to NATS")
+            await asyncio.wait_for(self._setup_streams(), timeout=self.connect_budget)
+        except (Exception, asyncio.CancelledError) as exc:
+            try:
+                await asyncio.wait_for(client.close(), timeout=self.connect_budget)
+            except (Exception, asyncio.CancelledError):
+                logger.warning("NATS client cleanup did not complete")
+            self.nc, self.js = None, None
+            if isinstance(exc, asyncio.CancelledError):
+                self._connected = False
+                raise
+            logger.warning(
+                "NATS startup unavailable (%s); using local delivery", type(exc).__name__
+            )
+            self._connected = True
 
     async def _setup_streams(self):
         """
@@ -143,9 +165,10 @@ class NATSEventBus:
 
         Like closing the connection to the post office
         """
-        if self.nc and self._connected:
-            await self.nc.close()
-            self._connected = False
+        client = self.nc
+        self.nc, self.js, self._connected = None, None, False
+        if client is not None:
+            await asyncio.wait_for(client.close(), timeout=self.connect_budget)
             logger.info("Disconnected from NATS")
 
     async def publish(self, subject: str, data: dict):
@@ -397,6 +420,46 @@ class NATSEventBus:
     def is_connected(self) -> bool:
         """Check if event bus is connected"""
         return self._connected
+
+    async def execution_stream(self, namespace: str):
+        """Strict JetStream transport for immutable execution-event hints.
+
+        Never use the legacy local-delivery fallback for durable publication.
+        """
+        import re
+        from nats.js.errors import NotFoundError
+
+        if not re.fullmatch("[a-z0-9_]{1,40}", namespace):
+            raise ValueError("invalid execution stream namespace")
+        if not self.nc or not self.nc.is_connected or self.js is None:
+            raise ConnectionError("execution JetStream unavailable")
+        stream, subject = "EXEC_" + namespace.upper(), "execution." + namespace + ".hint"
+        try:
+            info = await self.js.stream_info(stream)
+            if list(info.config.subjects) != [subject]:
+                raise ValueError("execution stream subject mismatch")
+        except NotFoundError:
+            await self.js.add_stream(name=stream, subjects=[subject])
+        subscription = await self.js.pull_subscribe(
+            subject, durable="execution_worker", stream=stream
+        )
+        return stream, subject, subscription
+
+    async def publish_execution_hint(self, stream, subject, event_id):
+        """Return real broker acknowledgement, not a business-effect receipt."""
+        from backend.core.execution.identity import fingerprint
+
+        if self.js is None or not self.nc or not self.nc.is_connected:
+            raise ConnectionError("execution JetStream unavailable")
+        ack = await self.js.publish(
+            subject,
+            json.dumps({"event_id": event_id}).encode(),
+            headers={"Nats-Msg-Id": fingerprint([subject, event_id])},
+            timeout=2,
+        )
+        if ack.stream != stream or ack.seq <= 0:
+            raise ValueError("unexpected broker acknowledgement")
+        return ack
 
 
 # Global event bus instance

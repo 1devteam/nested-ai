@@ -10,14 +10,10 @@ Provides REST API for managing approval requests:
 - DELETE /api/v1/approval/requests/{request_id} - Cancel request
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 
-from backend.agents.compliance.approval import (
-    ApprovalStatus,
-    get_approval_store,
-)
 
 router = APIRouter(prefix="/api/v1/approval", tags=["approval"])
 
@@ -79,201 +75,78 @@ class ApprovalListResponse(BaseModel):
 # API Endpoints
 
 
-@router.post("/requests", response_model=ApprovalResponse, status_code=201)
-async def create_approval_request(request: CreateApprovalRequest):
-    """
-    Create new approval request.
+from backend.api.routes.auth import get_current_user
+from backend.core.execution.profile import require_runtime
 
-    Args:
-        request: Approval request data
 
-    Returns:
-        Created approval request
-    """
-    store = get_approval_store()
+def approval_owner():
+    rt = require_runtime()
+    if rt.governance is None:
+        raise HTTPException(503, "Native governance unavailable")
+    return rt.governance
 
-    approval_request = store.create(
-        agent_id=request.agent_id,
-        agent_type=request.agent_type,
-        tool_name=request.tool_name,
-        parameters=request.parameters,
-        reason=request.reason,
-        expires_in_seconds=request.expires_in_seconds,
-        metadata=request.metadata,
+
+def approval_action(user, approval_id, action=None, claimed=None, reason=None):
+    if claimed is not None and claimed != user["user_id"]:
+        raise HTTPException(403, "Approval actor must be authenticated")
+    result = approval_owner().scoped_approval(
+        user["tenant_id"], user["user_id"], approval_id, action=action, reason=reason
     )
+    if result is None:
+        raise HTTPException(403, "Approval unavailable or outside authority")
+    return result
 
-    return ApprovalResponse(**approval_request.to_dict())
+
+@router.post("/requests", response_model=ApprovalResponse, status_code=201)
+async def create_approval_request(
+    request: CreateApprovalRequest, user: dict = Depends(get_current_user)
+):
+    approval_owner()
+    raise HTTPException(
+        409, "Approval requests originate from a scoped work proposal, not arbitrary client data"
+    )
 
 
 @router.get("/requests", response_model=ApprovalListResponse)
 async def list_approval_requests(
-    status: Optional[str] = Query(None, description="Filter by status"),
-    agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
-    limit: int = Query(100, ge=1, le=1000, description="Maximum number of requests"),
+    status: Optional[str] = None,
+    agent_id: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=1000),
+    user: dict = Depends(get_current_user),
 ):
-    """
-    List approval requests.
-
-    Args:
-        status: Optional status filter
-        agent_id: Optional agent ID filter
-        limit: Maximum number of requests
-
-    Returns:
-        List of approval requests
-    """
-    store = get_approval_store()
-
-    # Cleanup expired requests
-    store.cleanup_expired()
-
-    # Parse status
-    status_enum = None
-    if status:
-        try:
-            status_enum = ApprovalStatus(status)
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid status: {status}. Valid values: {[s.value for s in ApprovalStatus]}",  # noqa: E501
-            )
-
-    requests = store.list(status=status_enum, agent_id=agent_id, limit=limit)
-
-    return ApprovalListResponse(
-        requests=[ApprovalResponse(**r.to_dict()) for r in requests],
-        total=len(requests),
+    rows = approval_owner().scoped_approvals(
+        user["tenant_id"], user["user_id"], status, agent_id, limit
     )
+    if rows is None:
+        raise HTTPException(403, "Approval scope unavailable")
+    return {"requests": rows, "total": len(rows)}
 
 
 @router.get("/requests/{request_id}", response_model=ApprovalResponse)
-async def get_approval_request(request_id: str):
-    """
-    Get approval request by ID.
-
-    Args:
-        request_id: Request ID
-
-    Returns:
-        Approval request
-    """
-    store = get_approval_store()
-    request = store.get(request_id)
-
-    if not request:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-
-    # Check if expired
-    if request.is_expired() and request.status == ApprovalStatus.PENDING:
-        request.status = ApprovalStatus.EXPIRED
-        store.update(request)
-
-    return ApprovalResponse(**request.to_dict())
+async def get_approval_request(request_id: str, user: dict = Depends(get_current_user)):
+    return approval_action(user, request_id)
 
 
 @router.post("/requests/{request_id}/approve", response_model=ApprovalResponse)
-async def approve_request(request_id: str, approve_req: ApproveRequest):
-    """
-    Approve approval request.
-
-    Args:
-        request_id: Request ID
-        approve_req: Approval data
-
-    Returns:
-        Updated approval request
-    """
-    store = get_approval_store()
-    request = store.get(request_id)
-
-    if not request:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-
-    if not request.is_pending():
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot approve request with status: {request.status.value}",
-        )
-
-    if request.is_expired():
-        request.status = ApprovalStatus.EXPIRED
-        store.update(request)
-        raise HTTPException(status_code=400, detail="Approval request has expired")
-
-    request.approve(approved_by=approve_req.approved_by, note=approve_req.note)
-    store.update(request)
-
-    return ApprovalResponse(**request.to_dict())
+async def approve_request(
+    request_id: str, approve_req: ApproveRequest, user: dict = Depends(get_current_user)
+):
+    return approval_action(user, request_id, "approve", approve_req.approved_by)
 
 
 @router.post("/requests/{request_id}/reject", response_model=ApprovalResponse)
-async def reject_request(request_id: str, reject_req: RejectRequest):
-    """
-    Reject approval request.
-
-    Args:
-        request_id: Request ID
-        reject_req: Rejection data
-
-    Returns:
-        Updated approval request
-    """
-    store = get_approval_store()
-    request = store.get(request_id)
-
-    if not request:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-
-    if not request.is_pending():
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot reject request with status: {request.status.value}",
-        )
-
-    request.reject(rejected_by=reject_req.rejected_by, note=reject_req.note)
-    store.update(request)
-
-    return ApprovalResponse(**request.to_dict())
+async def reject_request(
+    request_id: str, reject_req: RejectRequest, user: dict = Depends(get_current_user)
+):
+    return approval_action(user, request_id, "reject", reject_req.rejected_by, reject_req.note)
 
 
-@router.delete("/requests/{request_id}", status_code=204)
-async def cancel_request(request_id: str):
-    """
-    Cancel approval request.
-
-    Args:
-        request_id: Request ID
-
-    Returns:
-        No content
-    """
-    store = get_approval_store()
-    request = store.get(request_id)
-
-    if not request:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-
-    if not request.is_pending():
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot cancel request with status: {request.status.value}",
-        )
-
-    request.cancel()
-    store.update(request)
-
-    return None
+@router.delete("/requests/{request_id}", response_model=ApprovalResponse)
+async def cancel_request(request_id: str, user: dict = Depends(get_current_user)):
+    return approval_action(user, request_id, "revoke")
 
 
-@router.post("/requests/cleanup", status_code=200)
-async def cleanup_expired_requests():
-    """
-    Cleanup expired approval requests.
-
-    Returns:
-        Number of requests marked as expired
-    """
-    store = get_approval_store()
-    count = store.cleanup_expired()
-
-    return {"expired_count": count}
+@router.post("/requests/cleanup")
+async def cleanup_expired_requests(user: dict = Depends(get_current_user)):
+    approval_owner()
+    raise HTTPException(409, "Expiry is enforced on read and consumption; evidence is retained")
