@@ -20,28 +20,95 @@ import type {
   RevenueDashboard,
 } from '../types';
 
+import { useAuthStore, type AuthTokens } from './store';
+
 const BASE = '/api/v1';
 
+type AuthSnapshot = ReturnType<typeof useAuthStore.getState>;
+let refreshInFlight: { sessionKey: string; promise: Promise<string | null> } | undefined;
+
+function clearIfCurrent(sessionKey: string | null) {
+  const current = useAuthStore.getState();
+  if (current.sessionKey === sessionKey) current.logout();
+}
+
+async function renewSession(original: AuthSnapshot): Promise<string | null> {
+  const current = useAuthStore.getState();
+  if (!original.sessionKey || current.sessionKey !== original.sessionKey || !current.isAuthenticated) return null;
+  if (current.token !== original.token && current.token) return current.token;
+  if (!current.refreshToken) {
+    clearIfCurrent(original.sessionKey);
+    return null;
+  }
+  const key = original.sessionKey;
+  if (refreshInFlight?.sessionKey === key) return refreshInFlight.promise;
+  const promise = (async () => {
+    const response = await fetch(BASE + '/auth/refresh', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({refresh_token:current.refreshToken}), cache: 'no-store',
+    });
+    if (response.status === 401 || response.status === 403) {
+      clearIfCurrent(key);
+      return null;
+    }
+    if (!response.ok) throw new Error('Session renewal temporarily unavailable; retry when the runtime is ready.');
+    const tokens: AuthTokens = await response.json();
+    if (!useAuthStore.getState().renewAuth(key, tokens)) {
+      clearIfCurrent(key);
+      return null;
+    }
+    return tokens.access_token;
+  })();
+  refreshInFlight = {sessionKey:key, promise};
+  try { return await promise; }
+  finally { if (refreshInFlight?.promise === promise) refreshInFlight = undefined; }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const token = localStorage.getItem('omnipath_token');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  const initial = useAuthStore.getState();
+  const publicAuth = path === '/auth/login' || path === '/auth/register';
+  const method = (options?.method ?? 'GET').toUpperCase();
+  const headers = new Headers(options?.headers);
+  headers.set('Content-Type', 'application/json');
+  const perform = (token: string | null) => {
+    const attempt = new Headers(headers);
+    if (token) attempt.set('Authorization', 'Bearer ' + token);
+    else attempt.delete('Authorization');
+    return fetch(BASE + path, {...options, headers:attempt});
   };
-
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    headers: { ...headers, ...(options?.headers as Record<string, string> || {}) },
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
+  let res = await perform(publicAuth ? null : initial.token);
+  if (!publicAuth && res.status === 401) {
+    // A stable idempotency key survives the single retry. Never silently
+    // repeat an unkeyed mutation whose execution outcome is uncertain.
+    const renewed = await renewSession(initial);
+    if (renewed && useAuthStore.getState().sessionKey === initial.sessionKey) {
+      if (method === 'GET' || method === 'HEAD' || headers.has('Idempotency-Key') || path === '/auth/logout') {
+        res = await perform(renewed);
+        if (res.status === 401) clearIfCurrent(initial.sessionKey);
+      } else {
+        throw new Error('Session renewed. Please review and retry the operation.');
+      }
+    } else {
+      clearIfCurrent(initial.sessionKey);
+      throw new Error('Your session ended. Please sign in again.');
+    }
   }
 
-  // 204 No Content
+  // Never return an outstanding request from another local sign-in session.
+  if (!publicAuth && initial.sessionKey !== useAuthStore.getState().sessionKey) {
+    throw new Error('Session changed; previous response discarded.');
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({detail:res.statusText}));
+    const detail = typeof err.detail === 'string' ? err.detail : err.detail?.reason;
+    throw new Error(detail || `HTTP ${res.status}`);
+  }
   if (res.status === 204) return undefined as unknown as T;
-  return res.json();
+  const data = await res.json();
+  if (!publicAuth && initial.sessionKey !== useAuthStore.getState().sessionKey) {
+    throw new Error('Session changed; previous response discarded.');
+  }
+  return data;
 }
 
 // ---- Auth ----
@@ -51,7 +118,7 @@ export const auth = {
    * Accepts email in the `email` field; `username` field also accepts email for OAuth2 compat.
    */
   login: (email: string, password: string) =>
-    request<{ access_token: string; refresh_token: string; token_type: string; user_id: string; tenant_id: string }>('/auth/login', {
+    request<AuthTokens>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
@@ -64,7 +131,10 @@ export const auth = {
       body: JSON.stringify({ email, password, ...(name ? { name } : {}) }),
     }),
   me: () => request<{ id: string; email: string; name: string; tenant_id: string }>('/auth/me'),
-  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  logout: () => {
+    const refresh_token = useAuthStore.getState().refreshToken;
+    return request<void>('/auth/logout', {method:'POST', ...(refresh_token ? {body:JSON.stringify({refresh_token})} : {})});
+  },
 };
 
 // ---- Agents ----

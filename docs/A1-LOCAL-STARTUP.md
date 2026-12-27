@@ -182,3 +182,22 @@ DNS/TLS is separately checked with controlled transport tests; the operator
 machine's actual direct HTTPS run remains the final qualification. There is no
 proxy fallback, no test shim, and no fixture website content in the shipped
 launcher. 126 selected regression tests and frontend build passed.
+
+### Local browser session renewal
+
+A browser signed in before this update must sign in once again: the existing
+auth store now retains access and refresh credentials in same-tab session
+storage, not the previous duplicated persistent access-token keys.
+The existing server refresh endpoint renews a valid session on a 401, with
+one shared renewal across simultaneous requests. Only reads, idempotency-keyed
+operations and idempotent logout are retried; unkeyed mutations require an
+explicit manual retry. A rejected refresh returns the user to sign-in rather
+than inventing an empty agent list. Logout revokes the current access credential
+and the matching supplied refresh credential, not a different login session.
+No database migration or change to research/financial authority.
+
+Qualified with an ordinary native PostgreSQL/NATS/ASGI instance and actual
+Chromium: a deliberately expired access token produced 401, the browser made one
+real server refresh, and the existing authorized agent reappeared. Logout revoked
+both this session's access and refresh tokens; a separate login remained valid.
+Controlled UI tests also verified rejected renewal and the existing mission UI.

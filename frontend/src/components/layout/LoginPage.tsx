@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../services/store';
 import { auth } from '../../services/api';
 
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const { setAuth } = useAuthStore();
   const navigate = useNavigate();
+  const cache = useQueryClient();
 
   const reset = () => { setError(''); };
 
@@ -36,7 +38,8 @@ export default function LoginPage() {
         // Auto-login after register
       }
       const data = await auth.login(email, password);
-      setAuth(data.access_token, email);
+      cache.clear();
+      setAuth(data, email);
       navigate('/overview');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Something went wrong.';

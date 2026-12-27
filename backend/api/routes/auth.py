@@ -125,12 +125,15 @@ def create_access_token(user_id: str, tenant_id: str, email: str = "") -> tuple[
 
 def create_refresh_token(user_id: str, tenant_id: str) -> tuple[str, datetime]:
     """Create JWT refresh token"""
+    import uuid
+
     expires_at = datetime.utcnow() + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {
         "user_id": user_id,
         "tenant_id": tenant_id,
         "exp": expires_at,
         "type": "refresh",
+        "jti": str(uuid.uuid4()),
     }
     token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return token, expires_at
@@ -364,10 +367,12 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
                 Token.token_type == "refresh",
                 Token.revoked == False,  # noqa: E712
             )
+            .with_for_update()
             .first()
         )
 
-        if not db_token or db_token.user_id!=token_data.get("user_id"):
+        if (not db_token or db_token.user_id!=token_data.get("user_id")
+                or db_token.expires_at<=datetime.utcnow()):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has been revoked or does not exist",
@@ -418,20 +423,32 @@ async def logout(
     current_user: dict = Depends(get_current_user),
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
+    refresh_data: Optional[TokenRefresh] = None,
 ):
-    """
-    User logout
+    """Revoke this access token and the supplied matching refresh token.
 
-    Revokes the current access token.
+    Older clients may omit the refresh token; never revoke another principal's
+    credential or every session as a side effect of one browser logout.
     """
     token = credentials.credentials
-
-    # Revoke token in database
-    db_token = db.query(Token).filter(Token.token == token).first()
-    if db_token:
-        db_token.revoked = True
-        db.commit()
-
+    if refresh_data is not None:
+        claims = verify_token(refresh_data.refresh_token)
+        if (claims and claims.get("type") == "refresh"
+                and claims.get("user_id") == current_user["user_id"]
+                and claims.get("tenant_id") == current_user["tenant_id"]):
+            refresh = db.query(Token).filter(
+                Token.token == refresh_data.refresh_token,
+                Token.user_id == current_user["user_id"],
+                Token.token_type == "refresh",
+            ).with_for_update().first()
+            if refresh:
+                refresh.revoked = True
+    access = db.query(Token).filter(
+        Token.token == token, Token.user_id == current_user["user_id"], Token.token_type == "access"
+    ).first()
+    if access:
+        access.revoked = True
+    db.commit()
     return None
 
 

@@ -32,7 +32,7 @@ def handler(route):
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('NESTED_CHROMIUM_EXECUTABLE'), headless=True)
     page=browser.new_page()
-    page.add_init_script("localStorage.setItem('omnipath_token','disposable-ui-fixture');localStorage.setItem('omnipath-auth', JSON.stringify({state:{token:'disposable-ui-fixture',username:'ui-witness',isAuthenticated:true},version:0}));")
+    page.add_init_script("sessionStorage.setItem('nested-auth-session', JSON.stringify({state:{token:'disposable-ui-fixture',refreshToken:'fixture-refresh',userId:'ui',tenantId:'fixture-tenant',sessionKey:'fixture-session',username:'ui-witness',isAuthenticated:true},version:0}));")
     page.route('**/health',handler)
     page.route('**/api/v1/**',handler)
     page.goto('http://127.0.0.1:13000/overview')
