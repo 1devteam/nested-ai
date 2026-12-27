@@ -3,6 +3,7 @@
 The domain state and immutable event are committed in one transaction. Delivery
 acknowledgements are a rebuildable broker projection, never command authority.
 """
+
 TABLE = "execution_records"
 DELIVERY = "execution_delivery_acks"
 
@@ -46,6 +47,7 @@ DDL = (
        USING (tenant=current_setting('nested.execution_tenant',true))
        WITH CHECK (tenant=current_setting('nested.execution_tenant',true))""",
 )
+
 
 def install(connection):
     for statement in DDL:

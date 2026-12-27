@@ -414,7 +414,9 @@ class DeveloperAgent(ComplianceAwareMixin):
             )
 
             if task_type == "generate":
-                return await self._generate_code(specification,candidate_only=task.get("candidate_only") is True)
+                return await self._generate_code(
+                    specification, candidate_only=task.get("candidate_only") is True
+                )
             elif task_type == "debug":
                 return await self._debug_code(task.get("code", ""), task.get("error", ""))
             elif task_type == "review":
@@ -468,7 +470,7 @@ Provide complete, runnable code with comments."""
         if candidate_only:
             # Trusted native typed work verifies the returned source separately.
             # Untrusted generated code is never run on the application host.
-            return {"success":True,"code":generated_code,"test_result":None}
+            return {"success": True, "code": generated_code, "test_result": None}
         # Test the generated code (with compliance)
         test_result = await self._execute_tool_with_compliance(
             tool_name="python_executor",

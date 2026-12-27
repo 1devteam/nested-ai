@@ -235,9 +235,11 @@ class EventStore(LoggerMixin):
     def execution_aggregate(public_id: str) -> str:
         """Map a canonical public mission ID to the original 36-character event
         aggregate column without changing the public identity."""
-        if public_id.startswith("mission_") and len(public_id)==40:
-            try:return str(uuid.UUID(hex=public_id[8:]))
-            except ValueError:pass
+        if public_id.startswith("mission_") and len(public_id) == 40:
+            try:
+                return str(uuid.UUID(hex=public_id[8:]))
+            except ValueError:
+                pass
         return public_id
 
     @staticmethod
@@ -247,49 +249,101 @@ class EventStore(LoggerMixin):
         Any projection failure rolls the underlying transition back."""
         from sqlalchemy.dialects.postgresql import insert
         from backend.core.execution.identity import fingerprint
-        kind_map={"admitted":"mission.created","claimed":"mission.started",
-                  "terminal_success":"mission.completed","cancel_confirmed":"mission.cancelled",
-                  "expired_unstarted":"mission.failed","definitive_no_effect":"mission.failed",
-                  "acceptance_rejected":"mission.failed","workforce_insufficient":"mission.failed"}
-        for eid,event in sorted(after["events"].items(),key=lambda x:(x[1]["command"],x[1]["version"])):
-            if eid in before["events"]:continue
-            key=event["command"];row=after["commands"][key]
-            if row["tenant"]!=tenant:raise ValueError("cross-scope projection")
-            public="mission_"+fingerprint(key)[:32]
-            projection_id=str(uuid.uuid5(uuid.NAMESPACE_URL,"nested-execution:"+eid))
-            kind=event["kind"]
-            data={"id":public,"canonical_command":key,"canonical_event_id":eid,
-                  "tenant_id":tenant,"principal_id":row["principal"],"kind":kind,
-                  "agent_id":(row.get("authorization") or {}).get("scope",{}).get("actor")}
-            if kind=="terminal_success":
-                data["result"]={"terminal_receipt":row["terminal_receipt"],"acceptance":row["acceptance"]}
-            if kind in ("acceptance_rejected","workforce_insufficient","expired_unstarted","definitive_no_effect"):
-                data["error"]=kind
-            values=dict(event_id=projection_id,event_type=kind_map.get(kind,"execution."+kind),
-                        aggregate_id=EventStore.execution_aggregate(public),aggregate_type="mission",
-                        data=json.dumps(data,sort_keys=True),metadata=json.dumps({"origin":"canonical_execution"}),
-                        timestamp=datetime.utcnow(),version=event["version"])
-            statement=insert(EventRecord.__table__).values(**values).on_conflict_do_nothing(index_elements=["event_id"])
-            result=connection.execute(statement)
+
+        kind_map = {
+            "admitted": "mission.created",
+            "claimed": "mission.started",
+            "terminal_success": "mission.completed",
+            "cancel_confirmed": "mission.cancelled",
+            "expired_unstarted": "mission.failed",
+            "definitive_no_effect": "mission.failed",
+            "acceptance_rejected": "mission.failed",
+            "workforce_insufficient": "mission.failed",
+        }
+        for eid, event in sorted(
+            after["events"].items(), key=lambda x: (x[1]["command"], x[1]["version"])
+        ):
+            if eid in before["events"]:
+                continue
+            key = event["command"]
+            row = after["commands"][key]
+            if row["tenant"] != tenant:
+                raise ValueError("cross-scope projection")
+            public = "mission_" + fingerprint(key)[:32]
+            projection_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "nested-execution:" + eid))
+            kind = event["kind"]
+            data = {
+                "id": public,
+                "canonical_command": key,
+                "canonical_event_id": eid,
+                "tenant_id": tenant,
+                "principal_id": row["principal"],
+                "kind": kind,
+                "agent_id": (row.get("authorization") or {}).get("scope", {}).get("actor"),
+            }
+            if kind == "terminal_success":
+                data["result"] = {
+                    "terminal_receipt": row["terminal_receipt"],
+                    "acceptance": row["acceptance"],
+                }
+            if kind in (
+                "acceptance_rejected",
+                "workforce_insufficient",
+                "expired_unstarted",
+                "definitive_no_effect",
+            ):
+                data["error"] = kind
+            values = dict(
+                event_id=projection_id,
+                event_type=kind_map.get(kind, "execution." + kind),
+                aggregate_id=EventStore.execution_aggregate(public),
+                aggregate_type="mission",
+                data=json.dumps(data, sort_keys=True),
+                metadata=json.dumps({"origin": "canonical_execution"}),
+                timestamp=datetime.utcnow(),
+                version=event["version"],
+            )
+            statement = (
+                insert(EventRecord.__table__)
+                .values(**values)
+                .on_conflict_do_nothing(index_elements=["event_id"])
+            )
+            result = connection.execute(statement)
             if result.rowcount != 1:
-                existing=connection.execute(select(EventRecord.__table__).where(EventRecord.event_id==projection_id)).mappings().one()
-                if any(existing[k]!=v for k,v in values.items() if k!="timestamp"):
+                existing = (
+                    connection.execute(
+                        select(EventRecord.__table__).where(EventRecord.event_id == projection_id)
+                    )
+                    .mappings()
+                    .one()
+                )
+                if any(existing[k] != v for k, v in values.items() if k != "timestamp"):
                     raise ValueError("contradictory canonical event projection")
 
     @staticmethod
-    def execution_timing(connection,public,tenant,command,principal):
+    def execution_timing(connection, public, tenant, command, principal):
         """Read the existing committed projection timestamps, never the toy clock."""
-        rows=connection.execute(select(EventRecord.event_type,EventRecord.timestamp,EventRecord.data)
-            .where(EventRecord.aggregate_id==EventStore.execution_aggregate(public))
-            .order_by(EventRecord.version)).all()
-        result={}
-        for kind,stamp,raw in rows:
-            event=json.loads(raw)
-            if (event.get("tenant_id"),event.get("canonical_command"),event.get("principal_id"))!=(tenant,command,principal):continue
-            stamp=stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp
-            if kind=="mission.created":result.setdefault("created_at",stamp)
-            elif kind=="mission.started":result.setdefault("started_at",stamp)
-            elif kind in ("mission.completed","mission.failed","mission.cancelled"):result["completed_at"]=stamp
+        rows = connection.execute(
+            select(EventRecord.event_type, EventRecord.timestamp, EventRecord.data)
+            .where(EventRecord.aggregate_id == EventStore.execution_aggregate(public))
+            .order_by(EventRecord.version)
+        ).all()
+        result = {}
+        for kind, stamp, raw in rows:
+            event = json.loads(raw)
+            if (
+                event.get("tenant_id"),
+                event.get("canonical_command"),
+                event.get("principal_id"),
+            ) != (tenant, command, principal):
+                continue
+            stamp = stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp
+            if kind == "mission.created":
+                result.setdefault("created_at", stamp)
+            elif kind == "mission.started":
+                result.setdefault("started_at", stamp)
+            elif kind in ("mission.completed", "mission.failed", "mission.cancelled"):
+                result["completed_at"] = stamp
         return result
 
     async def get_events(

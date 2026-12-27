@@ -35,9 +35,16 @@ class PaperTreasury:
     @classmethod
     def spendable(cls, db, tenant):
         book = db["books"].get(key(tenant, "paper:USD"))
-        restricted=-sum(j["postings"].get("unearned",0) for j in db.get("journals",{}).values()
-                        if j["tenant"]==tenant)
-        return cls.balance(db, tenant) - cls.reserved(db, tenant) - book["floor"] - max(0,restricted) if book else 0
+        restricted = -sum(
+            j["postings"].get("unearned", 0)
+            for j in db.get("journals", {}).values()
+            if j["tenant"] == tenant
+        )
+        return (
+            cls.balance(db, tenant) - cls.reserved(db, tenant) - book["floor"] - max(0, restricted)
+            if book
+            else 0
+        )
 
     @staticmethod
     def journal(db, tenant, reference, postings):
@@ -154,22 +161,34 @@ class PaperTreasury:
             {"cash": receipt["amount_cents"], "revenue": -receipt["amount_cents"]},
         )
 
-
     @classmethod
-    def commercial_event(cls,db,tenant,receipt):
+    def commercial_event(cls, db, tenant, receipt):
         """Post a separately classified verified provider event. No new ledger.
         Cash acquired as an advance remains an unearned refundable obligation.
         """
-        n=receipt["amount_cents"];kind=receipt["kind"]
-        if type(n) is not int or n<=0:return False
-        if kind=="advance":postings={"cash":n,"unearned":-n}
-        elif kind=="payment":postings={"cash":n,"revenue":-n}
-        elif kind=="refund":postings={"cash":-n,("revenue" if receipt["acceptance"] else "unearned"):n}
-        else:return False
-        return cls.journal(db,tenant,"payment:"+receipt["provider_id"],postings)
+        n = receipt["amount_cents"]
+        kind = receipt["kind"]
+        if type(n) is not int or n <= 0:
+            return False
+        if kind == "advance":
+            postings = {"cash": n, "unearned": -n}
+        elif kind == "payment":
+            postings = {"cash": n, "revenue": -n}
+        elif kind == "refund":
+            postings = {"cash": -n, ("revenue" if receipt["acceptance"] else "unearned"): n}
+        else:
+            return False
+        return cls.journal(db, tenant, "payment:" + receipt["provider_id"], postings)
 
     @classmethod
-    def earn_advance(cls,db,tenant,contract,acceptance,amount):
-        if not positive_int(amount):return False
-        if not amount:return True
-        return cls.journal(db,tenant,"earn:"+contract+":"+acceptance,{"unearned":amount,"revenue":-amount})
+    def earn_advance(cls, db, tenant, contract, acceptance, amount):
+        if not positive_int(amount):
+            return False
+        if not amount:
+            return True
+        return cls.journal(
+            db,
+            tenant,
+            "earn:" + contract + ":" + acceptance,
+            {"unearned": amount, "revenue": -amount},
+        )

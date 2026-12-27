@@ -157,9 +157,13 @@ class ComplianceAwareMixin:
             )
 
             from backend.core.execution.profile import allows_tool
-            if not allows_tool(tool_name,parameters):
-                return {"success":False,"error":"Canonical effect permission unavailable",
-                        "compliance_passed":False}
+
+            if not allows_tool(tool_name, parameters):
+                return {
+                    "success": False,
+                    "error": "Canonical effect permission unavailable",
+                    "compliance_passed": False,
+                }
             result = await tool_instance.execute(**parameters)
 
             # Add compliance traces to result

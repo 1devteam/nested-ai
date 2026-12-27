@@ -42,7 +42,8 @@ class UserRegister(BaseModel):
         None, min_length=1, description="User full name (alias for name)"
     )
     tenant_id: Optional[str] = Field(
-        None, description="Reserved for operator-provisioned membership; public registration creates a new tenant."
+        None,
+        description="Reserved for operator-provisioned membership; public registration creates a new tenant.",
     )
 
     def get_name(self) -> str:
@@ -246,7 +247,9 @@ async def register(user_data: UserRegister, db: Session = Depends(get_db)):
     # Public registration creates an isolated tenant. Possession of an
     # existing tenant ID is not an invitation or authorization to join it.
     if user_data.tenant_id is not None:
-        raise HTTPException(status_code=403,detail="Tenant membership requires explicit operator provisioning")
+        raise HTTPException(
+            status_code=403, detail="Tenant membership requires explicit operator provisioning"
+        )
     tenant_id = f"tenant_{uuid.uuid4().hex[:12]}"
     tenant = Tenant(
         id=tenant_id,
@@ -293,7 +296,12 @@ async def login(credentials: UserLogin, db: Session = Depends(get_db)):
 
     # Find user
     user = db.query(User).filter(User.email == email).first()
-    if not user or not user.is_active or not user.tenant.is_active or not verify_password(credentials.password, user.password_hash):
+    if (
+        not user
+        or not user.is_active
+        or not user.tenant.is_active
+        or not verify_password(credentials.password, user.password_hash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         )
@@ -371,8 +379,11 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
             .first()
         )
 
-        if (not db_token or db_token.user_id!=token_data.get("user_id")
-                or db_token.expires_at<=datetime.utcnow()):
+        if (
+            not db_token
+            or db_token.user_id != token_data.get("user_id")
+            or db_token.expires_at <= datetime.utcnow()
+        ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has been revoked or does not exist",
@@ -382,9 +393,13 @@ async def refresh_token_endpoint(refresh_data: TokenRefresh, db: Session = Depen
         user_id = token_data["user_id"]
         tenant_id = token_data["tenant_id"]
         # Fetch user email from DB to include in new access token payload
-        user_obj = db.query(User).filter(User.id==user_id,User.tenant_id==tenant_id,User.is_active.is_(True)).first()
+        user_obj = (
+            db.query(User)
+            .filter(User.id == user_id, User.tenant_id == tenant_id, User.is_active.is_(True))
+            .first()
+        )
         if not user_obj or not user_obj.tenant.is_active:
-            raise HTTPException(401,"Inactive or inconsistent principal")
+            raise HTTPException(401, "Inactive or inconsistent principal")
         user_email = user_obj.email
         access_token, access_expires = create_access_token(user_id, tenant_id, user_email)
 
@@ -433,19 +448,33 @@ async def logout(
     token = credentials.credentials
     if refresh_data is not None:
         claims = verify_token(refresh_data.refresh_token)
-        if (claims and claims.get("type") == "refresh"
-                and claims.get("user_id") == current_user["user_id"]
-                and claims.get("tenant_id") == current_user["tenant_id"]):
-            refresh = db.query(Token).filter(
-                Token.token == refresh_data.refresh_token,
-                Token.user_id == current_user["user_id"],
-                Token.token_type == "refresh",
-            ).with_for_update().first()
+        if (
+            claims
+            and claims.get("type") == "refresh"
+            and claims.get("user_id") == current_user["user_id"]
+            and claims.get("tenant_id") == current_user["tenant_id"]
+        ):
+            refresh = (
+                db.query(Token)
+                .filter(
+                    Token.token == refresh_data.refresh_token,
+                    Token.user_id == current_user["user_id"],
+                    Token.token_type == "refresh",
+                )
+                .with_for_update()
+                .first()
+            )
             if refresh:
                 refresh.revoked = True
-    access = db.query(Token).filter(
-        Token.token == token, Token.user_id == current_user["user_id"], Token.token_type == "access"
-    ).first()
+    access = (
+        db.query(Token)
+        .filter(
+            Token.token == token,
+            Token.user_id == current_user["user_id"],
+            Token.token_type == "access",
+        )
+        .first()
+    )
     if access:
         access.revoked = True
     db.commit()

@@ -22,14 +22,23 @@ def render_findings_v2(
     authenticated entity registry. The consumer does not alter shared mechanisms.
     """
     if isinstance(meaning, DocumentUnderstanding):
-        if meaning.issues or not meaning.document_scope or not isinstance(records, list) or len(records) != 1:
+        if (
+            meaning.issues
+            or not meaning.document_scope
+            or not isinstance(records, list)
+            or len(records) != 1
+        ):
             return Findings("blocked", (), "Document findings unresolved.")
         row = records[0]
-        if not isinstance(row, dict) or not all(_plain(row.get(k)) for k in ("id", "name", "website", "category", "evidence")):
+        if not isinstance(row, dict) or not all(
+            _plain(row.get(k)) for k in ("id", "name", "website", "category", "evidence")
+        ):
             return Findings("blocked", (), "Document assertion invalid.")
         try:
             expected = engine.use("document", meaning.document_scope, "produce", "findings")
-            observed = engine.use("document", (row["website"], row["category"]), "produce", "findings")
+            observed = engine.use(
+                "document", (row["website"], row["category"]), "produce", "findings"
+            )
         except ValueError:
             return Findings("blocked", (), "Document assertion unresolved.")
         if expected != observed or row["evidence"] != meaning.document_scope[0]:

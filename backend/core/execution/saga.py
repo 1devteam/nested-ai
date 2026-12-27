@@ -107,10 +107,7 @@ class Saga:
         # Explicit bounded fixture read-only effect never needs compensation.
         # The original definite independently recorded receipt and actual charge remain.
         observed = Saga._receipt(db, source, effect, "SUCCESS")
-        if (
-            observed
-            and read_only_effect(row["intent"]["effects"].get(effect, {}))
-        ):
+        if observed and read_only_effect(row["intent"]["effects"].get(effect, {})):
             proof = db.get("proofs", {}).get(observed[0])
             if (
                 proof

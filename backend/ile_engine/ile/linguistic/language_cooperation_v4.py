@@ -49,7 +49,7 @@ class CooperationV4(CooperationV3):
         super().__init__()
         self.geography = PolarityGeography()
 
-    def clause_units(self,source: str):
+    def clause_units(self, source: str):
         return re.split(r"[.;]+", source.casefold().strip())
 
     def interpret(self, source: str) -> ScopedUnderstandingV3:

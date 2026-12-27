@@ -52,34 +52,42 @@ class EconomyStats(BaseModel):
     credit_history_complete: bool = False
 
 
-
 def _balances(user):
     require_runtime()
     with SessionLocal() as db:
-        return [AgentBalance(agent_id=a.id,tenant_id=a.tenant_id,balance=a.credit_balance)
-                for a in db.query(Agent).filter_by(tenant_id=user["tenant_id"]).all()]
+        return [
+            AgentBalance(agent_id=a.id, tenant_id=a.tenant_id, balance=a.credit_balance)
+            for a in db.query(Agent).filter_by(tenant_id=user["tenant_id"]).all()
+        ]
 
 
-@router.get("/balance",response_model=List[AgentBalance])
-async def get_agent_balances(user:dict=Depends(get_current_user)):
+@router.get("/balance", response_model=List[AgentBalance])
+async def get_agent_balances(user: dict = Depends(get_current_user)):
     return _balances(user)
 
 
-@router.get("/transactions",response_model=List[Transaction])
-async def get_transactions(agent_id:Optional[str]=None,limit:int=100,user:dict=Depends(get_current_user)):
+@router.get("/transactions", response_model=List[Transaction])
+async def get_transactions(
+    agent_id: Optional[str] = None, limit: int = 100, user: dict = Depends(get_current_user)
+):
     require_runtime()
-    raise HTTPException(503,"Durable resource-credit history not reconciled; paper treasury is separate")
+    raise HTTPException(
+        503, "Durable resource-credit history not reconciled; paper treasury is separate"
+    )
 
 
 @router.post("/top-up")
-async def top_up_credits(amount:float=Query(...,gt=0),user:dict=Depends(get_current_user)):
+async def top_up_credits(amount: float = Query(..., gt=0), user: dict = Depends(get_current_user)):
     require_runtime()
-    raise HTTPException(409,"No arbitrary credit replenishment; no cash conversion")
+    raise HTTPException(409, "No arbitrary credit replenishment; no cash conversion")
 
 
-@router.get("/stats",response_model=EconomyStats)
-async def get_economy_stats(user:dict=Depends(get_current_user)):
-    balances=_balances(user)
-    total=sum(b.balance for b in balances)
-    return EconomyStats(total_balance=total,total_agents=len(balances),
-                        avg_balance_per_agent=total/len(balances) if balances else 0)
+@router.get("/stats", response_model=EconomyStats)
+async def get_economy_stats(user: dict = Depends(get_current_user)):
+    balances = _balances(user)
+    total = sum(b.balance for b in balances)
+    return EconomyStats(
+        total_balance=total,
+        total_agents=len(balances),
+        avg_balance_per_agent=total / len(balances) if balances else 0,
+    )

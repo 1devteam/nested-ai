@@ -60,28 +60,30 @@ class ReconciledCooperation(SupportedCooperation):
             raise AttributeError("pinned mechanism binding: " + name)
         super().__delattr__(name)
 
-    def clause_units(self,source: str):
+    def clause_units(self, source: str):
         """Normalize complete syntactic units, never silently drop a residual.
         Same V4 composition/lexical/geographic owners interpret every unit.
         """
-        num=r"(?:\d+|"+ "|".join(map(re.escape,self.quantities.words))+r")"
+        num = r"(?:\d+|" + "|".join(map(re.escape, self.quantities.words)) + r")"
         for unit in super().clause_units(source):
-            clause=unit.strip()
-            if clause.startswith("please "):clause=clause[7:].strip()
+            clause = unit.strip()
+            if clause.startswith("please "):
+                clause = clause[7:].strip()
             # A three-part fragment explicitly names category, location and quantity.
-            fragment=re.fullmatch(r"([^,]+),\s*([^,]+),\s*("+num+r")",clause)
+            fragment = re.fullmatch(r"([^,]+),\s*([^,]+),\s*(" + num + r")", clause)
             if fragment:
-                clause=f"{fragment[1]} in {fragment[2]}, {fragment[3]}"
+                clause = f"{fragment[1]} in {fragment[2]}, {fragment[3]}"
             # Only a wholly recognized disjunction under one explicit negation
             # can distribute that negation across its targets. Unknown remains.
-            negative=re.fullmatch(r"(do not|don't) (.+)",clause)
+            negative = re.fullmatch(r"(do not|don't) (.+)", clause)
             if negative and " or " in negative[2]:
-                parts=[negative[1]+" "+p for p in negative[2].split(" or ")]
+                parts = [negative[1] + " " + p for p in negative[2].split(" or ")]
                 try:
-                    interpreted=[self.restrictions.convert(p,"interpret") for p in parts]
-                except ValueError:pass
+                    interpreted = [self.restrictions.convert(p, "interpret") for p in parts]
+                except ValueError:
+                    pass
                 else:
-                    if all(x[1]=="anyone" for x in interpreted):
+                    if all(x[1] == "anyone" for x in interpreted):
                         yield from parts
                         continue
             yield clause
@@ -93,7 +95,11 @@ class ReconciledCooperation(SupportedCooperation):
             return super().interpret(source)
         if len(source) > 500:
             return DocumentUnderstanding(str(source), (), ("invalid_input",))
-        units = [u.strip().rstrip(".") for u in re.split(r"(?<=\.)\s+|;", source.casefold().strip()) if u.strip()]
+        units = [
+            u.strip().rstrip(".")
+            for u in re.split(r"(?<=\.)\s+|;", source.casefold().strip())
+            if u.strip()
+        ]
         try:
             target = self.use("document", units[0], "interpret", "digest")
         except (ValueError, IndexError):
@@ -107,11 +113,17 @@ class ReconciledCooperation(SupportedCooperation):
             for piece in pieces:
                 try:
                     key, whom = self.use("restrictions", piece, "interpret", "digest")
-                    if whom != "anyone": raise ValueError("unresolved target")
+                    if whom != "anyone":
+                        raise ValueError("unresolved target")
                     restrictions.add(key)
                 except ValueError:
-                    return DocumentUnderstanding(source, (), ("unresolved_document_restriction",),
-                                                 tuple(sorted(restrictions)), target)
+                    return DocumentUnderstanding(
+                        source,
+                        (),
+                        ("unresolved_document_restriction",),
+                        tuple(sorted(restrictions)),
+                        target,
+                    )
         return DocumentUnderstanding(source, (), (), tuple(sorted(restrictions)), target)
 
     def produce(self, meaning, consumer="work"):
@@ -121,8 +133,10 @@ class ReconciledCooperation(SupportedCooperation):
             return None
         try:
             parts = [self.use("document", meaning.document_scope, "produce", consumer) + "."]
-            parts += [self.use("restrictions", (r, "anyone"), "produce", consumer) + "."
-                      for r in meaning.global_restrictions]
+            parts += [
+                self.use("restrictions", (r, "anyone"), "produce", consumer) + "."
+                for r in meaning.global_restrictions
+            ]
             return " ".join(parts)
         except ValueError:
             return None

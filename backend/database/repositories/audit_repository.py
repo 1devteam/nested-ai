@@ -34,7 +34,8 @@ class AuditRepository(BaseRepository[GovernanceAuditEvent]):
         event_data: Optional[Dict[str, Any]] = None,
         ip_address: Optional[str] = None,
         user_agent: Optional[str] = None,
-        *, commit: bool = True,
+        *,
+        commit: bool = True,
     ) -> GovernanceAuditEvent:
         """
         Create audit event
@@ -56,7 +57,7 @@ class AuditRepository(BaseRepository[GovernanceAuditEvent]):
         Returns:
             Created GovernanceAuditEvent instance
         """
-        values=dict(
+        values = dict(
             id=id,
             tenant_id=tenant_id,
             asset_id=asset_id,
@@ -72,11 +73,10 @@ class AuditRepository(BaseRepository[GovernanceAuditEvent]):
         )
         if commit:
             return self.create(**values)
-        row=GovernanceAuditEvent(**values)
+        row = GovernanceAuditEvent(**values)
         self.db.add(row)
         self.db.flush()
         return row
-
 
     def get_by_tenant(
         self, tenant_id: str, limit: int = 100, offset: int = 0

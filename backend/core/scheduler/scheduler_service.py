@@ -81,12 +81,19 @@ class SchedulerService(LoggerMixin):
         Called once from the FastAPI lifespan startup handler.
         """
         self._candidate_stopping = False
-        if self._candidate is None:raise RuntimeError("Canonical scheduler required")
+        if self._candidate is None:
+            raise RuntimeError("Canonical scheduler required")
         self._scheduler.start()
         if self._candidate is not None:
             # APScheduler is a wake hint; canonical persisted cursor owns nominal time.
-            self._scheduler.add_job(self.tick_candidate,"interval",seconds=1,
-                                    id="canonical_nominal_scan",max_instances=1,coalesce=True)
+            self._scheduler.add_job(
+                self.tick_candidate,
+                "interval",
+                seconds=1,
+                id="canonical_nominal_scan",
+                max_instances=1,
+                coalesce=True,
+            )
             await self.tick_candidate()
         self.log_info("SchedulerService started")
 
@@ -98,7 +105,7 @@ class SchedulerService(LoggerMixin):
         """
         if self._scheduler.running:
             if self._candidate is not None:
-                self._candidate_stopping=True
+                self._candidate_stopping = True
                 self._scheduler.pause()
                 # Existing scheduler owns its outstanding coroutine. Do not
                 # terminate service sessions while an authorized reconciliation
@@ -205,29 +212,37 @@ class SchedulerService(LoggerMixin):
     async def tick_candidate(self, now=None, *, limit=32):
         """Serialize one existing scheduler's tick and graceful shutdown."""
         async with self._candidate_tick_lock:
-            if self._candidate_stopping:return []
-            return await self._tick_candidate(now,limit=limit)
+            if self._candidate_stopping:
+                return []
+            return await self._tick_candidate(now, limit=limit)
 
     async def _tick_candidate(self, now=None, *, limit=32):
         """Bounded chronological catch-up; rejected occurrences remain pending."""
         from datetime import timezone
         from fastapi import HTTPException
-        if self._candidate is None:raise RuntimeError("canonical candidate required")
-        cutoff=now or datetime.now(timezone.utc).isoformat()
+
+        if self._candidate is None:
+            raise RuntimeError("canonical candidate required")
+        cutoff = now or datetime.now(timezone.utc).isoformat()
         from backend.core.execution.economic_cycle import EconomicCycle
-        economic=EconomicCycle(self._candidate)
+
+        economic = EconomicCycle(self._candidate)
         await economic.reconcile_existing()
-        results=[];blocked=set()
+        results = []
+        blocked = set()
         for _ in range(limit):
-            due=[x for x in self._candidate.due_schedules(cutoff) if (x[0],x[1]) not in blocked]
-            if not due:break
-            t,job,p,slot=due[0]
+            due = [x for x in self._candidate.due_schedules(cutoff) if (x[0], x[1]) not in blocked]
+            if not due:
+                break
+            t, job, p, slot = due[0]
             try:
-                mission=await self._trigger_job(job,tenant_id=t,owner=p,nominal_slot=slot,nominal_now=cutoff)
-                results.append({"tenant":t,"job":job,"slot":slot,"mission":mission})
+                mission = await self._trigger_job(
+                    job, tenant_id=t, owner=p, nominal_slot=slot, nominal_now=cutoff
+                )
+                results.append({"tenant": t, "job": job, "slot": slot, "mission": mission})
             except HTTPException as exc:
-                blocked.add((t,job))
-                results.append({"tenant":t,"job":job,"slot":slot,"blocked":exc.status_code})
+                blocked.add((t, job))
+                results.append({"tenant": t, "job": job, "slot": slot, "blocked": exc.status_code})
         return results
 
     async def _trigger_job(
@@ -249,11 +264,14 @@ class SchedulerService(LoggerMixin):
             raise RuntimeError("Canonical scheduler required")
         if not all((tenant_id, owner, nominal_slot)):
             raise ValueError("Canonical occurrence requires tenant, owner and nominal slot")
-        user={"tenant_id":tenant_id,"user_id":owner}
-        row=self._candidate.schedule_row(user,job_id)
+        user = {"tenant_id": tenant_id, "user_id": owner}
+        row = self._candidate.schedule_row(user, job_id)
         if "economic_cycle" in row["intent"]:
             from backend.core.execution.economic_cycle import EconomicCycle
-            return (await EconomicCycle(self._candidate).fire(user,job_id,nominal_slot,nominal_now))["mission_id"]
+
+            return (
+                await EconomicCycle(self._candidate).fire(user, job_id, nominal_slot, nominal_now)
+            )["mission_id"]
         return self._candidate.fire(
             user,
             job_id,
@@ -261,7 +279,6 @@ class SchedulerService(LoggerMixin):
             nominal_slot,
             nominal_now=nominal_now,
         )["mission_id"]
-
 
     async def _get_db_job(self, job_id: str, tenant_id: str) -> Optional[ScheduledJob]:
         """Fetch a ScheduledJob from the DB, enforcing tenant isolation."""

@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 # Actual research effect is strictly read-only, more restrictive than any
 # accepted contact sub-prohibition. Source restrictions stay in the directive.
-CONTACT_RESTRICTIONS=frozenset(("no_contact","no_call","no_email","no_message"))
-READ_ONLY_RESTRICTIONS=CONTACT_RESTRICTIONS | {"no_record_write","no_form_submit"}
+CONTACT_RESTRICTIONS = frozenset(("no_contact", "no_call", "no_email", "no_message"))
+READ_ONLY_RESTRICTIONS = CONTACT_RESTRICTIONS | {"no_record_write", "no_form_submit"}
 
 
 @dataclass(frozen=True)
@@ -214,9 +214,14 @@ def interpret_for_work(
             generation_binding,
             scope,
             tuple(objectives),
-            document_scope=(getattr(meaning,"document_scope",None) if directive and not meaning.issues
+            document_scope=(
+                getattr(meaning, "document_scope", None)
+                if directive
+                and not meaning.issues
                 and set(meaning.global_restrictions) <= READ_ONLY_RESTRICTIONS
-                and consumer in ("scale02_ingress","scale_work") else None),
+                and consumer in ("scale02_ingress", "scale_work")
+                else None
+            ),
         )
     finally:
         if support is not None:
@@ -257,11 +262,17 @@ async def prepare_work_language(
         from backend.database.session import AsyncSessionLocal
 
         runtime = AsyncILELearningRuntime(SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id))
-        committed=await runtime.observe(language.observation_frame(consumer, operation_id, related_operations))
+        committed = await runtime.observe(
+            language.observation_frame(consumer, operation_id, related_operations)
+        )
         if language.generation_binding and language.gap_hashes and language.directive is None:
             from backend.ile_engine.acquisition import assess_observed_gap
-            assessment=await assess_observed_gap(tenant_id,operation_id,source,language,runtime,committed)
-            if assessment:language=replace(language,candidate_assessment=assessment)
+
+            assessment = await assess_observed_gap(
+                tenant_id, operation_id, source, language, runtime, committed
+            )
+            if assessment:
+                language = replace(language, candidate_assessment=assessment)
     except Exception as exc:
         # An unavailable/full ledger must not change host authorization or results.
         # Do not include SQL parameters or user input in operational logging.

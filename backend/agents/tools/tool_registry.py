@@ -52,8 +52,10 @@ Output: Top search results with titles, snippets, and URLs."""
             Search results with metadata
         """
         from backend.core.execution.profile import paper_search
-        source=paper_search()
-        if source is not None:return await source(query,max_results)
+
+        source = paper_search()
+        if source is not None:
+            return await source(query, max_results)
         try:
             # Use ddgs (the successor to duckduckgo_search — no API key required).
             # Falls back to the legacy duckduckgo_search package if ddgs is not installed.

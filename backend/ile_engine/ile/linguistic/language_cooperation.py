@@ -92,7 +92,13 @@ class Cooperation:
     def use(self, name, value, direction, consumer):
         if not isinstance(consumer, str) or not consumer.strip():
             raise ValueError("consumer")
-        if name not in ("lexicon", "quantities", "geography", "restrictions", "document") or not hasattr(self, name):
+        if name not in (
+            "lexicon",
+            "quantities",
+            "geography",
+            "restrictions",
+            "document",
+        ) or not hasattr(self, name):
             raise ValueError("mechanism")
         obj = getattr(self, name)
         try:

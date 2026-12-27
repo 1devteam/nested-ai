@@ -71,7 +71,7 @@ class CreateCampaignRequest(BaseModel):
         description="Automatically schedule subsequent posts",
     )
     report_run_id: Optional[str] = None
-    content_mode: Optional[str] = Field(None,pattern="^aggregate_summary$")
+    content_mode: Optional[str] = Field(None, pattern="^aggregate_summary$")
 
 
 class CampaignResponse(BaseModel):
@@ -89,8 +89,8 @@ class CampaignResponse(BaseModel):
     created_at: str
     last_post_at: Optional[str] = None
     fixture_posts_published: Optional[int] = None
-    draft: Optional[Dict[str,Any]] = None
-    fixture_publication: Optional[Dict[str,Any]] = None
+    draft: Optional[Dict[str, Any]] = None
+    fixture_publication: Optional[Dict[str, Any]] = None
     fixture_removed: Optional[bool] = None
     publication_command: Optional[str] = None
 
@@ -136,15 +136,11 @@ def _get_saga_orchestrator(request: Request) -> Any:
     return orchestrator
 
 
-
-
 def _get_tool_bridge(request: Request) -> Any:
     """Get the MCPToolBridge from app.state."""
     from backend.integrations.mcp.tool_bridge import get_mcp_tool_bridge
 
     return get_mcp_tool_bridge()
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +174,12 @@ async def create_campaign(
     """
     require_runtime()
     from backend.core.execution.campaign_application import CampaignApplication
-    return CampaignResponse(**await CampaignApplication(current()).create({"tenant_id":tenant_id,"user_id":user_id},token(),body))
+
+    return CampaignResponse(
+        **await CampaignApplication(current()).create(
+            {"tenant_id": tenant_id, "user_id": user_id}, token(), body
+        )
+    )
 
 
 @router.get("", response_model=List[CampaignResponse])
@@ -190,7 +191,11 @@ async def list_campaigns(
     """List all campaigns for the current tenant."""
     require_runtime()
     from backend.core.execution.campaign_application import CampaignApplication
-    return [CampaignResponse(**r) for r in CampaignApplication(current()).list({"tenant_id":tenant_id,"user_id":user_id})]
+
+    return [
+        CampaignResponse(**r)
+        for r in CampaignApplication(current()).list({"tenant_id": tenant_id, "user_id": user_id})
+    ]
 
 
 @router.get("/{campaign_id}", response_model=CampaignResponse)
@@ -203,7 +208,12 @@ async def get_campaign(
     """Get campaign details by ID."""
     require_runtime()
     from backend.core.execution.campaign_application import CampaignApplication
-    return CampaignResponse(**CampaignApplication(current()).view({"tenant_id":tenant_id,"user_id":user_id},campaign_id))
+
+    return CampaignResponse(
+        **CampaignApplication(current()).view(
+            {"tenant_id": tenant_id, "user_id": user_id}, campaign_id
+        )
+    )
 
 
 @router.post("/{campaign_id}/run", response_model=RunCampaignResponse)
@@ -221,21 +231,35 @@ async def run_campaign_post(
     For scheduled campaigns, the SchedulerService calls this internally.
     """
     require_runtime()
-    if body is None:raise HTTPException(422,"Explicit fixture-only approval required")
+    if body is None:
+        raise HTTPException(422, "Explicit fixture-only approval required")
     from backend.core.execution.campaign_application import CampaignApplication
-    return RunCampaignResponse(**await CampaignApplication(current()).publish({"tenant_id":tenant_id,"user_id":user_id},
-                campaign_id,body.approved_draft_digest,body.fixture_only))
+
+    return RunCampaignResponse(
+        **await CampaignApplication(current()).publish(
+            {"tenant_id": tenant_id, "user_id": user_id},
+            campaign_id,
+            body.approved_draft_digest,
+            body.fixture_only,
+        )
+    )
 
 
 @router.post("/{campaign_id}/cancel")
-async def cancel_fixture_campaign(campaign_id:str,user=Depends(get_current_user)):
-    if not current():raise HTTPException(503,"Canonical campaign profile unavailable")
+async def cancel_fixture_campaign(campaign_id: str, user=Depends(get_current_user)):
+    if not current():
+        raise HTTPException(503, "Canonical campaign profile unavailable")
     from backend.core.execution.campaign_application import CampaignApplication
-    return CampaignApplication(current()).cancel(user,campaign_id)
+
+    return CampaignApplication(current()).cancel(user, campaign_id)
 
 
 @router.post("/{campaign_id}/compensate")
-async def compensate_fixture_campaign(campaign_id:str,body:CampaignRunRequest,user=Depends(get_current_user)):
-    if not current():raise HTTPException(503,"Canonical campaign profile unavailable")
+async def compensate_fixture_campaign(
+    campaign_id: str, body: CampaignRunRequest, user=Depends(get_current_user)
+):
+    if not current():
+        raise HTTPException(503, "Canonical campaign profile unavailable")
     from backend.core.execution.campaign_application import CampaignApplication
-    return CampaignApplication(current()).compensate(user,campaign_id,body.fixture_only)
+
+    return CampaignApplication(current()).compensate(user, campaign_id, body.fixture_only)

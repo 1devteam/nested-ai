@@ -43,12 +43,12 @@ class Repository:
 
     @property
     def lease_now(self):
-        clock=getattr(self,"_lease_clock",None)
+        clock = getattr(self, "_lease_clock", None)
         return clock() if clock is not None else self.now
 
     @property
     def lease_seconds(self):
-        return getattr(self,"_lease_seconds",5)
+        return getattr(self, "_lease_seconds", 5)
 
     def snapshot(self) -> dict:
         return deepcopy(self._state)
@@ -91,34 +91,50 @@ class Repository:
     def cancellation_scope(key: str) -> tuple[str, ...]:
         return ("command", key)
 
-    def verify_authorization(self,tenant,principal,intent,decision):
-        checker=getattr(self,"governance_check",None)
-        return checker is None or checker(tenant,principal,intent,decision)
+    def verify_authorization(self, tenant, principal, intent, decision):
+        checker = getattr(self, "governance_check", None)
+        return checker is None or checker(tenant, principal, intent, decision)
 
-    def verify_grant(self,tenant,principal,intent,grant,binding):
-        if getattr(self,"governance_check",None) is None:return True
-        return (isinstance(grant.authorization,dict)
-            and grant.authorization.get("scope",{}).get("binding")==binding
-            and self.verify_authorization(tenant,principal,intent,grant.authorization))
+    def verify_grant(self, tenant, principal, intent, grant, binding):
+        if getattr(self, "governance_check", None) is None:
+            return True
+        return (
+            isinstance(grant.authorization, dict)
+            and grant.authorization.get("scope", {}).get("binding") == binding
+            and self.verify_authorization(tenant, principal, intent, grant.authorization)
+        )
 
     @staticmethod
-    def reconciliation_only(db,key,row):
+    def reconciliation_only(db, key, row):
         """A previously observed effect may finish reconciliation even after
         revocation. Empty parent plans are not permission to dispatch new work."""
-        effects=row["intent"].get("effects",{})
-        if not effects:return False
-        return all(db["effects"].get(identity(key,e),{}).get("outcome") in ("SUCCESS","NO_EFFECT")
-            and any(r["command"]==key and r["effect"]==e for r in db["receipts"].values())
-            for e in effects)
-
-    def verify_actor(self,db,row):
-        if not self.verify_authorization(row["tenant"],row["principal"],row["intent"],row.get("authorization")):
+        effects = row["intent"].get("effects", {})
+        if not effects:
             return False
-        parent=row["intent"].get("parent")
-        if parent and getattr(self,"governance_check",None) is not None:
-            source=db["commands"].get(parent)
-            return bool(source and source["principal"]==row["principal"] and
-                         self.verify_authorization(source["tenant"],source["principal"],source["intent"],source.get("authorization")))
+        return all(
+            db["effects"].get(identity(key, e), {}).get("outcome") in ("SUCCESS", "NO_EFFECT")
+            and any(r["command"] == key and r["effect"] == e for r in db["receipts"].values())
+            for e in effects
+        )
+
+    def verify_actor(self, db, row):
+        if not self.verify_authorization(
+            row["tenant"], row["principal"], row["intent"], row.get("authorization")
+        ):
+            return False
+        parent = row["intent"].get("parent")
+        if parent and getattr(self, "governance_check", None) is not None:
+            source = db["commands"].get(parent)
+            return bool(
+                source
+                and source["principal"] == row["principal"]
+                and self.verify_authorization(
+                    source["tenant"],
+                    source["principal"],
+                    source["intent"],
+                    source.get("authorization"),
+                )
+            )
         return True
 
     @staticmethod
@@ -200,34 +216,69 @@ class Admission:
         previous = db["keys"].get(binding)
         if previous:
             return previous if db["commands"][previous]["intent_digest"] == digest else None
-        meta=intent.get("metadata",{});q=meta.get("qualification")
-        payload=intent.get("effects",{}).get("work",{})
-        if payload.get("specialized_contract")=="financial_summary":
+        meta = intent.get("metadata", {})
+        q = meta.get("qualification")
+        payload = intent.get("effects", {}).get("work", {})
+        if payload.get("specialized_contract") == "financial_summary":
             from .artifacts import finance_payload
-            candidate={k:v for k,v in payload.items() if k!="execution"}
-            if candidate!=finance_payload(db,tenant):return None
+
+            candidate = {k: v for k, v in payload.items() if k != "execution"}
+            if candidate != finance_payload(db, tenant):
+                return None
         if meta.get("derived_trial"):
             from .economic_cycle import derived_trial_current
-            if (not meta.get("internal_offer") or not derived_trial_current(db,self.repo.proof_reader,tenant,principal,meta["derived_trial"],meta["internal_offer"])
-                or not hasattr(self.repo,"verify_cold") or not self.repo.verify_cold(tenant,"reviewer","artifact:review")):return None
+
+            if (
+                not meta.get("internal_offer")
+                or not derived_trial_current(
+                    db,
+                    self.repo.proof_reader,
+                    tenant,
+                    principal,
+                    meta["derived_trial"],
+                    meta["internal_offer"],
+                )
+                or not hasattr(self.repo, "verify_cold")
+                or not self.repo.verify_cold(tenant, "reviewer", "artifact:review")
+            ):
+                return None
         if meta.get("strategy_acquisition"):
-            from .economic_cycle import acquisition_current,acquisition_budget
-            if not acquisition_current(db,self.repo.proof_reader,tenant,principal,intent,repo=self.repo) or not acquisition_budget(db,tenant,principal,intent):return None
+            from .economic_cycle import acquisition_current, acquisition_budget
+
+            if not acquisition_current(
+                db, self.repo.proof_reader, tenant, principal, intent, repo=self.repo
+            ) or not acquisition_budget(db, tenant, principal, intent):
+                return None
         if q:
-            term=meta.get("internal_offer") or meta.get("commercial_offer")
-            if (not term or q.get("capability")!=term.get("capability") or q.get("category")!=term.get("category")
-                or q.get("mode")!=("trial" if meta.get("internal_offer") and term.get("kind")=="learning" else "qualified")
-                or not hasattr(self.repo,"verify_qualification") or not self.repo.verify_qualification(tenant,q)):
+            term = meta.get("internal_offer") or meta.get("commercial_offer")
+            if (
+                not term
+                or q.get("capability") != term.get("capability")
+                or q.get("category") != term.get("category")
+                or q.get("mode")
+                != (
+                    "trial"
+                    if meta.get("internal_offer") and term.get("kind") == "learning"
+                    else "qualified"
+                )
+                or not hasattr(self.repo, "verify_qualification")
+                or not self.repo.verify_qualification(tenant, q)
+            ):
                 return None
         from .workforce import Workforce
-        role=Workforce.direct_role(intent)
+
+        role = Workforce.direct_role(intent)
         if role:
-            capacity=Workforce.capacity_view(self.repo,db,tenant,principal)
-            if capacity is not None and not Workforce.fits_roles({role:1},capacity["free"]):return None
-        workforce_id=intent.get("metadata",{}).get("workforce_id") if "workforce_plan" in intent else None
+            capacity = Workforce.capacity_view(self.repo, db, tenant, principal)
+            if capacity is not None and not Workforce.fits_roles({role: 1}, capacity["free"]):
+                return None
+        workforce_id = (
+            intent.get("metadata", {}).get("workforce_id") if "workforce_plan" in intent else None
+        )
         if workforce_id:
             from .workforce import Workforce
-            if workforce_id in Workforce.busy_workforces(db,tenant):
+
+            if workforce_id in Workforce.busy_workforces(db, tenant):
                 return None
         key = identity(tenant, fingerprint(binding))
         db["keys"][binding] = key
@@ -291,7 +342,7 @@ class Lifecycle:
             and row["lease"] > self.repo.lease_now
         )
 
-    def child_allowed(self,db: dict, key: str, row: dict) -> bool:
+    def child_allowed(self, db: dict, key: str, row: dict) -> bool:
         """Require a canonical binding and an uncancelled parent for new work."""
         parent = row["intent"].get("parent")
         if parent is None:
@@ -318,7 +369,10 @@ class Lifecycle:
                 or row["state"] != "queued"
                 or row["cancel"]
                 or not self.child_allowed(db, key, row)
-                or (not self.repo.reconciliation_only(db,key,row) and not self.repo.verify_actor(db,row))
+                or (
+                    not self.repo.reconciliation_only(db, key, row)
+                    and not self.repo.verify_actor(db, row)
+                )
                 or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now
             ):
                 return None
@@ -339,19 +393,27 @@ class Lifecycle:
 
         return self.repo.transact(apply, scope=("command", key))
 
-    def renew(self,key,worker,generation):
+    def renew(self, key, worker, generation):
         """Renew only the same actively fenced attempt, never resurrect it."""
+
         def apply(db):
-            row=db["commands"].get(key)
-            if (not row or not self.active(row,worker,generation) or row["cancel"]
-                or not self.child_allowed(db,key,row) or not self.repo.verify_actor(db,row)
-                or min(row["expires"],row["intent"]["deadline"])<=self.repo.now):return None
-            limit=self.repo.lease_now+self.repo.lease_seconds
-            if limit>row["lease"]:
-                row["lease"]=limit
-                self.repo.event(db,key,"lease_renewed")
+            row = db["commands"].get(key)
+            if (
+                not row
+                or not self.active(row, worker, generation)
+                or row["cancel"]
+                or not self.child_allowed(db, key, row)
+                or not self.repo.verify_actor(db, row)
+                or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now
+            ):
+                return None
+            limit = self.repo.lease_now + self.repo.lease_seconds
+            if limit > row["lease"]:
+                row["lease"] = limit
+                self.repo.event(db, key, "lease_renewed")
             return True
-        return bool(self.repo.transact(apply,scope=("command",key)))
+
+        return bool(self.repo.transact(apply, scope=("command", key)))
 
     def effect(self, key: str, worker: str, generation: int, effect: str, payload: Any) -> bool:
         def apply(db):
@@ -362,7 +424,7 @@ class Lifecycle:
                 or row["cancel"]
                 or row["acceptance"]
                 or not self.child_allowed(db, key, row)
-                or not self.repo.verify_actor(db,row)
+                or not self.repo.verify_actor(db, row)
                 or min(row["expires"], row["intent"]["deadline"]) <= self.repo.now
                 or effect not in row["intent"]["effects"]
                 or eid in db["effects"]
@@ -653,9 +715,19 @@ class Lifecycle:
                         != fingerprint([child_key, child["acceptance"]])
                     ):
                         return None
-                    if row["intent"].get("metadata",{}).get("deliverable")=="verified_report":
+                    if row["intent"].get("metadata", {}).get("deliverable") == "verified_report":
                         from .artifacts import proof_binding
-                        if proof_binding(db,child_key,self.repo.proof_reader,row["tenant"],row["principal"]) is None:
+
+                        if (
+                            proof_binding(
+                                db,
+                                child_key,
+                                self.repo.proof_reader,
+                                row["tenant"],
+                                row["principal"],
+                            )
+                            is None
+                        ):
                             return None
                     evidence[task] = child["terminal_receipt"]
                 if artifact != fingerprint(evidence):
@@ -764,10 +836,11 @@ class Lifecycle:
                 ck = db["bindings"].get(identity(key, task))
                 if ck:
                     child = db["commands"][ck]
-                    if (
-                        child["state"] not in ("succeeded", "failed", "cancelled")
-                        or not read_only_effect(child["intent"]["effects"]["work"])
-                    ):
+                    if child["state"] not in (
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                    ) or not read_only_effect(child["intent"]["effects"]["work"]):
                         return None
                     children[task] = child
             if not any(c["state"] in ("failed", "cancelled") for c in children.values()):
@@ -855,42 +928,95 @@ class Scheduling:
                 db["schedules"][key].update(metadata=deepcopy(metadata), intent=deepcopy(intent))
                 if metadata.get("nominal_start") is not None:
                     try:
-                        anchor=self.utc_slot(metadata["nominal_start"])
-                        interval=metadata["interval_seconds"]
-                        if type(interval) is not int or interval<1 or metadata["trigger_type"]!="interval" or cap>10000:return None
-                        datetime.fromisoformat(anchor)+timedelta(seconds=interval*(cap-1))
-                    except (ValueError,TypeError,KeyError,OverflowError):return None
-                    db["schedules"][key]["nominal"]={"anchor":anchor,"interval_seconds":interval,"next_index":0}
+                        anchor = self.utc_slot(metadata["nominal_start"])
+                        interval = metadata["interval_seconds"]
+                        if (
+                            type(interval) is not int
+                            or interval < 1
+                            or metadata["trigger_type"] != "interval"
+                            or cap > 10000
+                        ):
+                            return None
+                        datetime.fromisoformat(anchor) + timedelta(seconds=interval * (cap - 1))
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        return None
+                    db["schedules"][key]["nominal"] = {
+                        "anchor": anchor,
+                        "interval_seconds": interval,
+                        "next_index": 0,
+                    }
             return True
 
         return bool(self.repo.transact(apply, scope=("admission", tenant)))
 
-    def revise_strategy(self,tenant,schedule,principal,expected_revision,intent,grant,binding):
+    def revise_strategy(
+        self, tenant, schedule, principal, expected_revision, intent, grant, binding
+    ):
         """Objective evolution belongs to the existing schedule and CAS. Old
         nominal occurrences, costs and accepted work are never rewritten."""
+
         def apply(db):
-            row=db["schedules"].get(identity(tenant,schedule))
-            if not row or row["principal"]!=principal or row["deleted"] or row["revision"]!=expected_revision:return None
-            old=row["intent"];policy=old.get("economic_cycle",{});new=intent.get("economic_cycle",{})
-            before=policy.get("strategy");after=new.get("strategy")
-            if (not before or not after or after["revision"]!=before["revision"]+1 or after["objective"]!=before["objective"]
-                or {k:v for k,v in old.items() if k!="economic_cycle"}!={k:v for k,v in intent.items() if k!="economic_cycle"}
-                or {k:v for k,v in policy.items() if k!="strategy"}!={k:v for k,v in new.items() if k!="strategy"}):return None
+            row = db["schedules"].get(identity(tenant, schedule))
+            if (
+                not row
+                or row["principal"] != principal
+                or row["deleted"]
+                or row["revision"] != expected_revision
+            ):
+                return None
+            old = row["intent"]
+            policy = old.get("economic_cycle", {})
+            new = intent.get("economic_cycle", {})
+            before = policy.get("strategy")
+            after = new.get("strategy")
+            if (
+                not before
+                or not after
+                or after["revision"] != before["revision"] + 1
+                or after["objective"] != before["objective"]
+                or {k: v for k, v in old.items() if k != "economic_cycle"}
+                != {k: v for k, v in intent.items() if k != "economic_cycle"}
+                or {k: v for k, v in policy.items() if k != "strategy"}
+                != {k: v for k, v in new.items() if k != "strategy"}
+            ):
+                return None
             # Never supersede a command whose provider outcome may still be unknown.
-            related=[r for r in db["commands"].values() if r["tenant"]==tenant and r["principal"]==principal and
-                     r["intent"].get("metadata",{}).get("strategy_acquisition",{}).get("schedule")==schedule]
-            if any(r["state"] not in ("succeeded","failed","cancelled") for r in related):return None
-            committed=sum(r["intent"]["paper_quote"]["max_cost_cents"] for r in related)
-            if committed>after.get("acquisition_cap_cents",0):return None
-            if (grant.tenant!=tenant or grant.principal!=principal or grant.intent_digest!=fingerprint(intent)
-                or grant.expires<=self.repo.now or not self.repo.verify_grant(tenant,principal,intent,grant,binding)):return None
-            version={"revision":row["revision"],"strategy":deepcopy(before),"intent_digest":row["intent_digest"],
-                     "effective_through_sequence":row["count"],"replacement_authorization":deepcopy(grant.authorization)}
-            row.setdefault("strategy_history",[]).append(version)
-            row["revision"]+=1;row["intent"]=deepcopy(intent);row["intent_digest"]=fingerprint(intent)
-            row["metadata"]["mission_payload"]={"economic_cycle":deepcopy(new)}
+            related = [
+                r
+                for r in db["commands"].values()
+                if r["tenant"] == tenant
+                and r["principal"] == principal
+                and r["intent"].get("metadata", {}).get("strategy_acquisition", {}).get("schedule")
+                == schedule
+            ]
+            if any(r["state"] not in ("succeeded", "failed", "cancelled") for r in related):
+                return None
+            committed = sum(r["intent"]["paper_quote"]["max_cost_cents"] for r in related)
+            if committed > after.get("acquisition_cap_cents", 0):
+                return None
+            if (
+                grant.tenant != tenant
+                or grant.principal != principal
+                or grant.intent_digest != fingerprint(intent)
+                or grant.expires <= self.repo.now
+                or not self.repo.verify_grant(tenant, principal, intent, grant, binding)
+            ):
+                return None
+            version = {
+                "revision": row["revision"],
+                "strategy": deepcopy(before),
+                "intent_digest": row["intent_digest"],
+                "effective_through_sequence": row["count"],
+                "replacement_authorization": deepcopy(grant.authorization),
+            }
+            row.setdefault("strategy_history", []).append(version)
+            row["revision"] += 1
+            row["intent"] = deepcopy(intent)
+            row["intent_digest"] = fingerprint(intent)
+            row["metadata"]["mission_payload"] = {"economic_cycle": deepcopy(new)}
             return True
-        return bool(self.repo.transact(apply,scope=("admission",tenant)))
+
+        return bool(self.repo.transact(apply, scope=("admission", tenant)))
 
     def set_active(self, tenant, schedule, principal, active, deleted=False):
         def apply(db):
@@ -911,17 +1037,22 @@ class Scheduling:
 
     @staticmethod
     def utc_slot(slot):
-        if not isinstance(slot,str):raise ValueError("slot must be text")
-        instant=datetime.fromisoformat(slot.replace("Z","+00:00"))
-        if instant.tzinfo is None:raise ValueError("Timezone required")
+        if not isinstance(slot, str):
+            raise ValueError("slot must be text")
+        instant = datetime.fromisoformat(slot.replace("Z", "+00:00"))
+        if instant.tzinfo is None:
+            raise ValueError("Timezone required")
         return instant.astimezone(timezone.utc).isoformat()
 
     @staticmethod
     def next_nominal(job):
-        nominal=job.get("nominal")
-        if not nominal or not job["active"] or job["deleted"] or job["count"]>=job["cap"]:return None
-        anchor=datetime.fromisoformat(nominal["anchor"])
-        return (anchor+timedelta(seconds=nominal["interval_seconds"]*nominal["next_index"])).isoformat()
+        nominal = job.get("nominal")
+        if not nominal or not job["active"] or job["deleted"] or job["count"] >= job["cap"]:
+            return None
+        anchor = datetime.fromisoformat(nominal["anchor"])
+        return (
+            anchor + timedelta(seconds=nominal["interval_seconds"] * nominal["next_index"])
+        ).isoformat()
 
     @staticmethod
     def occurrence(tenant: str, schedule: str, kind: str, slot: str, principal: str) -> str:
@@ -979,27 +1110,42 @@ class Scheduling:
                 or job["intent_digest"] != fingerprint(intent)
             ):
                 return None
-            if job.get("nominal") and kind=="scheduled":
+            if job.get("nominal") and kind == "scheduled":
                 try:
-                    actual=self.utc_slot(slot)
-                    if actual!=self.next_nominal(job) or datetime.fromisoformat(actual)>datetime.fromisoformat(self.utc_slot(nominal_now)):
+                    actual = self.utc_slot(slot)
+                    if actual != self.next_nominal(job) or datetime.fromisoformat(
+                        actual
+                    ) > datetime.fromisoformat(self.utc_slot(nominal_now)):
                         return None
-                except (ValueError,TypeError,OverflowError):return None
-            policy=job.get("intent",{}).get("economic_cycle")
-            if bool(policy)!=bool(economic):return None
+                except (ValueError, TypeError, OverflowError):
+                    return None
+            policy = job.get("intent", {}).get("economic_cycle")
+            if bool(policy) != bool(economic):
+                return None
             if policy:
-                if (grant.tenant!=tenant or grant.principal!=principal or grant.intent_digest!=fingerprint(intent)
-                    or grant.expires<=self.repo.now or not self.repo.verify_grant(tenant,principal,intent,grant,oid)):return None
+                if (
+                    grant.tenant != tenant
+                    or grant.principal != principal
+                    or grant.intent_digest != fingerprint(intent)
+                    or grant.expires <= self.repo.now
+                    or not self.repo.verify_grant(tenant, principal, intent, grant, oid)
+                ):
+                    return None
                 from .economic_cycle import stage_choice
-                selected=stage_choice(self,db,tenant,principal,schedule,kind,slot,job,economic)
-                if selected is None:return None
-                key,decision=selected
+
+                selected = stage_choice(
+                    self, db, tenant, principal, schedule, kind, slot, job, economic
+                )
+                if selected is None:
+                    return None
+                key, decision = selected
             else:
-                key=self.admission.stage(db,tenant,principal,oid,intent,grant)
-                if key is None:return None
+                key = self.admission.stage(db, tenant, principal, oid, intent, grant)
+                if key is None:
+                    return None
             job["count"] += 1
-            if job.get("nominal") and kind=="scheduled":
-                job["nominal"]["next_index"]+=1
+            if job.get("nominal") and kind == "scheduled":
+                job["nominal"]["next_index"] += 1
             db["occurrences"][oid] = {
                 "command": key,
                 "revision": revision,
@@ -1007,9 +1153,10 @@ class Scheduling:
                 "digest": fingerprint(intent),
                 "sequence": job["count"],
             }
-            if policy:db["occurrences"][oid]["economic"]=decision
+            if policy:
+                db["occurrences"][oid]["economic"] = decision
             if grant.authorization is not None:
-                db["occurrences"][oid]["authorization"]=deepcopy(grant.authorization)
+                db["occurrences"][oid]["authorization"] = deepcopy(grant.authorization)
             return oid if policy else key
 
         result = self.repo.transact(
@@ -1020,7 +1167,11 @@ class Scheduling:
         return None if lost_ack else result
 
     def project(self, tenant: str, schedule: str, principal: str) -> dict | None:
-        db = (self.repo.tenant_snapshot(tenant) if hasattr(self.repo, "tenant_snapshot") else self.repo.snapshot())
+        db = (
+            self.repo.tenant_snapshot(tenant)
+            if hasattr(self.repo, "tenant_snapshot")
+            else self.repo.snapshot()
+        )
         job = db["schedules"].get(identity(tenant, schedule))
         if not job or job["principal"] != principal:
             return None
@@ -1032,15 +1183,27 @@ class Scheduling:
         if not rows:
             return None
         row = max(rows, key=lambda r: r["sequence"])
-        if row.get("economic",{}).get("portfolio_version") in (2,3):
+        if row.get("economic", {}).get("portfolio_version") in (2, 3):
             from .economic_cycle import members
-            keys=[m["command"] for m in members(row)]
-            commands=[db["commands"][key] for key in keys]
-            state=("no_action" if not commands else "portfolio_terminal" if
-                   all(c["state"] in ("succeeded","failed","cancelled") for c in commands) else "portfolio_pending")
-            return {"command":None,"state":state,"version":max((c["version"] for c in commands),default=0)}
+
+            keys = [m["command"] for m in members(row)]
+            commands = [db["commands"][key] for key in keys]
+            state = (
+                "no_action"
+                if not commands
+                else (
+                    "portfolio_terminal"
+                    if all(c["state"] in ("succeeded", "failed", "cancelled") for c in commands)
+                    else "portfolio_pending"
+                )
+            )
+            return {
+                "command": None,
+                "state": state,
+                "version": max((c["version"] for c in commands), default=0),
+            }
         if row["command"] is None and "economic" in row:
-            return {"command":None,"state":"no_action","version":0}
+            return {"command": None, "state": "no_action", "version": 0}
         cmd = db["commands"][row["command"]]
         return {
             "command": row["command"],

@@ -29,10 +29,6 @@ router = APIRouter(prefix="/api/v1/revenue", tags=["revenue"])
 # ============================================================================
 
 
-
-
-
-
 # ============================================================================
 # Request / Response Models
 # ============================================================================
@@ -143,7 +139,7 @@ class ContractReconcileRequest(BaseModel):
 
 
 class OfferCompareRequest(BaseModel):
-    offer_ids: List[str] = Field(...,min_length=1,max_length=50)
+    offer_ids: List[str] = Field(..., min_length=1, max_length=50)
 
 
 class RevenueDashboard(BaseModel):
@@ -352,7 +348,9 @@ async def qualify_lead(
     Updates the lead's qualification_score, notes, and estimated_value.
     """
     require_runtime()
-    raise HTTPException(422,"Lead qualification requires a supported canonical work contract; no legacy execution")
+    raise HTTPException(
+        422, "Lead qualification requires a supported canonical work contract; no legacy execution"
+    )
 
 
 # ============================================================================
@@ -457,18 +455,40 @@ async def run_deal_saga(
     from backend.core.execution.profile import current
 
     require_runtime()
-    if not all((payload.fixture_offer_id,payload.workforce_id,payload.goal)) or payload.send_outreach:
-        raise HTTPException(422,"Deal saga requires independently verified report offer; no outreach")
+    if (
+        not all((payload.fixture_offer_id, payload.workforce_id, payload.goal))
+        or payload.send_outreach
+    ):
+        raise HTTPException(
+            422, "Deal saga requires independently verified report offer; no outreach"
+        )
     from backend.database.models import Workforce
     from backend.core.execution.commercial_application import CommercialApplication
-    tenant=current_user["tenant_id"]
-    lead=db.query(Lead).filter(Lead.id==payload.lead_id,Lead.tenant_id==tenant,
-                                Lead.created_by==current_user["user_id"]).first()
-    wf=db.query(Workforce).filter(Workforce.id==payload.workforce_id,Workforce.tenant_id==tenant,
-                                 Workforce.is_active.is_(True)).first()
-    if not lead or not wf or not current().agent_lookup(tenant,payload.agent_id):
-        raise HTTPException(404,"Customer, workforce or agent not found")
-    return await CommercialApplication(current()).admit(current_user,wf,lead,payload.goal,payload.fixture_offer_id)
+
+    tenant = current_user["tenant_id"]
+    lead = (
+        db.query(Lead)
+        .filter(
+            Lead.id == payload.lead_id,
+            Lead.tenant_id == tenant,
+            Lead.created_by == current_user["user_id"],
+        )
+        .first()
+    )
+    wf = (
+        db.query(Workforce)
+        .filter(
+            Workforce.id == payload.workforce_id,
+            Workforce.tenant_id == tenant,
+            Workforce.is_active.is_(True),
+        )
+        .first()
+    )
+    if not lead or not wf or not current().agent_lookup(tenant, payload.agent_id):
+        raise HTTPException(404, "Customer, workforce or agent not found")
+    return await CommercialApplication(current()).admit(
+        current_user, wf, lead, payload.goal, payload.fixture_offer_id
+    )
 
 
 # ============================================================================
@@ -485,10 +505,11 @@ async def get_revenue_dashboard(
     Revenue dashboard — aggregated metrics for the current tenant.
     """
     from backend.core.execution.commercial_application import CommercialApplication
-    rt=require_runtime()
-    tenant_id=current_user["tenant_id"]
-    enterprise=CommercialApplication(rt).enterprise_view(current_user)
-    paper=enterprise["paper"]
+
+    rt = require_runtime()
+    tenant_id = current_user["tenant_id"]
+    enterprise = CommercialApplication(rt).enterprise_view(current_user)
+    paper = enterprise["paper"]
 
     total_leads = db.query(Lead).filter(Lead.tenant_id == tenant_id).count()
     qualified_leads = (
@@ -512,8 +533,8 @@ async def get_revenue_dashboard(
     )
     # Old CRM Deal records are historical claims, not actual payment evidence.
     # Selected runtime has a paper book only: never report them as collected cash.
-    deals_closed=0
-    total_revenue=0.0
+    deals_closed = 0
+    total_revenue = 0.0
 
     # Pipeline value = sum of estimated values of open opportunities
     open_opp_records = (
@@ -525,7 +546,9 @@ async def get_revenue_dashboard(
         .all()
     )
     pipeline_value = sum(
-        float(o.estimated_value or 0.0) * (float(o.probability) if o.probability is not None else 0.0) for o in open_opp_records
+        float(o.estimated_value or 0.0)
+        * (float(o.probability) if o.probability is not None else 0.0)
+        for o in open_opp_records
     )
 
     conversion_rate = deals_closed / total_leads if total_leads > 0 else 0.0
@@ -555,41 +578,57 @@ async def get_revenue_dashboard(
         conversion_rate=round(conversion_rate, 4),
         avg_deal_value=round(avg_deal_value, 2),
         top_industries=top_industries,
-        mode="paper",real_revenue_verified=False,paper=paper,
+        mode="paper",
+        real_revenue_verified=False,
+        paper=paper,
         enterprise=enterprise,
     )
 
 
 @router.get("/contracts/{contract}")
-async def get_report_contract(contract: str,current_user=Depends(get_current_user)):
+async def get_report_contract(contract: str, current_user=Depends(get_current_user)):
     from backend.core.execution.profile import current
     from backend.core.execution.commercial_application import CommercialApplication
-    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
-    return CommercialApplication(current()).view(current_user,contract)
+
+    if not current():
+        raise HTTPException(503, "Canonical paper commercial profile unavailable")
+    return CommercialApplication(current()).view(current_user, contract)
 
 
 @router.post("/contracts/{contract}/reconcile")
-async def reconcile_report_contract(contract: str,payload: ContractReconcileRequest,current_user=Depends(get_current_user)):
+async def reconcile_report_contract(
+    contract: str, payload: ContractReconcileRequest, current_user=Depends(get_current_user)
+):
     from backend.core.execution.profile import current
     from backend.core.execution.commercial_application import CommercialApplication
-    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
-    return await CommercialApplication(current()).reconcile(current_user,contract,payload.payment_receipt_id)
+
+    if not current():
+        raise HTTPException(503, "Canonical paper commercial profile unavailable")
+    return await CommercialApplication(current()).reconcile(
+        current_user, contract, payload.payment_receipt_id
+    )
 
 
 @router.get("/paper-dashboard")
 async def paper_dashboard(current_user=Depends(get_current_user)):
     from backend.core.execution.profile import current
     from backend.core.execution.commercial_application import CommercialApplication
-    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
+
+    if not current():
+        raise HTTPException(503, "Canonical paper commercial profile unavailable")
     return CommercialApplication(current()).dashboard(current_user)
 
 
 @router.post("/offers/compare")
-async def compare_report_offers(payload:OfferCompareRequest,current_user=Depends(get_current_user)):
+async def compare_report_offers(
+    payload: OfferCompareRequest, current_user=Depends(get_current_user)
+):
     from backend.core.execution.profile import current
     from backend.core.execution.commercial_application import CommercialApplication
-    if not current():raise HTTPException(503,"Canonical paper commercial profile unavailable")
-    return await CommercialApplication(current()).compare(current_user,payload.offer_ids)
+
+    if not current():
+        raise HTTPException(503, "Canonical paper commercial profile unavailable")
+    return await CommercialApplication(current()).compare(current_user, payload.offer_ids)
 
 
 class DraftCommercialOfferRequest(BaseModel):
@@ -597,22 +636,37 @@ class DraftCommercialOfferRequest(BaseModel):
     price_cents: int
     agent_id: str
 
+
 class SubmitCommercialQuoteRequest(BaseModel):
     draft_digest: str
     fixture_only: bool = False
 
-@router.post("/quotes",status_code=status.HTTP_202_ACCEPTED)
-async def draft_commercial_offer(payload:DraftCommercialOfferRequest,current_user=Depends(get_current_user)):
+
+@router.post("/quotes", status_code=status.HTTP_202_ACCEPTED)
+async def draft_commercial_offer(
+    payload: DraftCommercialOfferRequest, current_user=Depends(get_current_user)
+):
     from backend.core.execution.commercial_application import CommercialApplication
     from backend.core.execution.profile import token
-    return CommercialApplication(require_runtime()).create_quote(current_user,token(),payload.demand_id,payload.price_cents,payload.agent_id)
+
+    return CommercialApplication(require_runtime()).create_quote(
+        current_user, token(), payload.demand_id, payload.price_cents, payload.agent_id
+    )
+
 
 @router.get("/quotes/{quote_id}")
-async def get_commercial_quote(quote_id:str,current_user=Depends(get_current_user)):
+async def get_commercial_quote(quote_id: str, current_user=Depends(get_current_user)):
     from backend.core.execution.commercial_application import CommercialApplication
-    return CommercialApplication(require_runtime()).quote_view(current_user,quote_id)
 
-@router.post("/quotes/{quote_id}/submit",status_code=status.HTTP_202_ACCEPTED)
-async def submit_commercial_quote(quote_id:str,payload:SubmitCommercialQuoteRequest,current_user=Depends(get_current_user)):
+    return CommercialApplication(require_runtime()).quote_view(current_user, quote_id)
+
+
+@router.post("/quotes/{quote_id}/submit", status_code=status.HTTP_202_ACCEPTED)
+async def submit_commercial_quote(
+    quote_id: str, payload: SubmitCommercialQuoteRequest, current_user=Depends(get_current_user)
+):
     from backend.core.execution.commercial_application import CommercialApplication
-    return CommercialApplication(require_runtime()).submit_quote(current_user,quote_id,payload.draft_digest,payload.fixture_only)
+
+    return CommercialApplication(require_runtime()).submit_quote(
+        current_user, quote_id, payload.draft_digest, payload.fixture_only
+    )

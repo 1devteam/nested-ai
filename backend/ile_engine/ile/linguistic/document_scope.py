@@ -3,6 +3,7 @@
 A document locator is not a city; a request for page assertions is not an
 inventory quantity. Neither a parsed locator nor a directive grants access.
 """
+
 from dataclasses import dataclass
 import re
 from urllib.parse import urlsplit
@@ -23,7 +24,9 @@ def public_origin(value):
         r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", host
     ):
         raise ValueError("public DNS hostname required")
-    if host.endswith((".local", ".internal", ".localhost", ".test", ".example", ".invalid", ".onion")):
+    if host.endswith(
+        (".local", ".internal", ".localhost", ".test", ".example", ".invalid", ".onion")
+    ):
         raise ValueError("nonpublic hostname")
     return "https://" + host + "/"
 
@@ -39,7 +42,11 @@ class DocumentScope:
         if direction == "produce":
             if not isinstance(value, tuple) or len(value) != 2 or value[1] != PURPOSE:
                 raise ValueError("document scope")
-            return "Read the public homepage of " + public_origin(value[0]) + " and report its services"
+            return (
+                "Read the public homepage of "
+                + public_origin(value[0])
+                + " and report its services"
+            )
         if direction != "interpret" or not isinstance(value, str):
             raise ValueError("document expression")
         match = re.fullmatch(

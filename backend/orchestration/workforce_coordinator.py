@@ -231,24 +231,38 @@ class WorkforceCoordinator:
             # ILE already produced exact directives. Construct the existing
             # plan dialect; application verifies inventory, scope and graph.
             from collections import Counter
-            expected=Counter({AgentRole.RESEARCHER:len(native_objectives)})
-            if verified_report:expected.update((AgentRole.ANALYST,AgentRole.WRITER,AgentRole.REVIEWER))
-            if (not native_objectives or len(native_objectives)>8 or Counter(roles)!=expected
-                or any(not 1<=x[2]<=10 for x in native_objectives)):
-                raise ValueError("Unresolved native workforce contract")
-            tasks=[]
-            for i,(_,_,_,directive) in enumerate(native_objectives):
-                key=f"native-{i}"
-                deps=[tasks[-1].sub_mission_id] if tasks and pipeline_type=="sequential" and not verified_report else []
-                tasks.append(SubMission(key,AgentRole.RESEARCHER,directive,depends_on=deps))
+
+            expected = Counter({AgentRole.RESEARCHER: len(native_objectives)})
             if verified_report:
-                for role,label,deps in (
-                    (AgentRole.ANALYST,"Analyze verified predecessor research.",[x.sub_mission_id for x in tasks]),
-                    (AgentRole.WRITER,"Draft verified evidence report.",["native-analyst"]),
-                    (AgentRole.REVIEWER,"Review verified evidence report.",["native-writer"]),
+                expected.update((AgentRole.ANALYST, AgentRole.WRITER, AgentRole.REVIEWER))
+            if (
+                not native_objectives
+                or len(native_objectives) > 8
+                or Counter(roles) != expected
+                or any(not 1 <= x[2] <= 10 for x in native_objectives)
+            ):
+                raise ValueError("Unresolved native workforce contract")
+            tasks = []
+            for i, (_, _, _, directive) in enumerate(native_objectives):
+                key = f"native-{i}"
+                deps = (
+                    [tasks[-1].sub_mission_id]
+                    if tasks and pipeline_type == "sequential" and not verified_report
+                    else []
+                )
+                tasks.append(SubMission(key, AgentRole.RESEARCHER, directive, depends_on=deps))
+            if verified_report:
+                for role, label, deps in (
+                    (
+                        AgentRole.ANALYST,
+                        "Analyze verified predecessor research.",
+                        [x.sub_mission_id for x in tasks],
+                    ),
+                    (AgentRole.WRITER, "Draft verified evidence report.", ["native-analyst"]),
+                    (AgentRole.REVIEWER, "Review verified evidence report.", ["native-writer"]),
                 ):
-                    tasks.append(SubMission("native-"+role.value,role,label,depends_on=deps))
-            return WorkforcePlan(run_id,run_id,goal,tasks,pipeline_type)
+                    tasks.append(SubMission("native-" + role.value, role, label, depends_on=deps))
+            return WorkforcePlan(run_id, run_id, goal, tasks, pipeline_type)
         llm = self.llm_service.get_llm("commander", tenant_id)
 
         role_list = ", ".join(r.value for r in roles)

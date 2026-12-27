@@ -596,13 +596,19 @@ async def execute_specialized_agent(
 
     require_runtime()
     rt = current()
-    if request.agent_type.lower() in ("analyst","developer"):
-        role=request.agent_type.lower()
-        key=await rt.submit_specialized(current_user,token(),role,request.task)
-        await rt.drain_one(key,current_user["tenant_id"],"direct:"+token())
-        view=rt.mission(current_user,rt.public(key))
-        return SpecializedAgentExecuteResponse(success=view["status"]=="completed",
-                    agent_type=role,agent_id=view["id"],output=view,execution_time_ms=0,cost=0)
+    if request.agent_type.lower() in ("analyst", "developer"):
+        role = request.agent_type.lower()
+        key = await rt.submit_specialized(current_user, token(), role, request.task)
+        await rt.drain_one(key, current_user["tenant_id"], "direct:" + token())
+        view = rt.mission(current_user, rt.public(key))
+        return SpecializedAgentExecuteResponse(
+            success=view["status"] == "completed",
+            agent_type=role,
+            agent_id=view["id"],
+            output=view,
+            execution_time_ms=0,
+            cost=0,
+        )
     if (
         request.agent_type.lower() != "researcher"
         or request.task.get("depth", "standard") != "standard"

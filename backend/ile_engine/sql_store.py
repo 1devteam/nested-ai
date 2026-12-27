@@ -13,39 +13,82 @@ from backend.ile_engine.models import ILEObservationRecord, ILEObservationWithdr
 _MAX_LEDGER_BYTES = 2_000_000
 
 
-def replay_evidence(observations,withdrawn):
-    canonical=json.dumps({"observations":list(observations),"withdrawn":list(withdrawn)},
-                         sort_keys=True,separators=(",",":")).encode("utf-8")
+def replay_evidence(observations, withdrawn):
+    canonical = json.dumps(
+        {"observations": list(observations), "withdrawn": list(withdrawn)},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
     return ObservationLedger.replay(canonical)
 
 
-def committed_evidence(connection,tenant):
+def committed_evidence(connection, tenant):
     """Read a single committed evidence snapshot, without blocking writers.
     Caller uses a REPEATABLE READ transaction; admission still uses locked_evidence.
     The actual effect cannot hold a database transaction across a remote call.
     """
-    owner=connection.execute(text("SELECT id FROM tenants WHERE id=:tenant"),{"tenant":tenant}).scalar_one_or_none()
-    if owner is None:return None
-    obs=connection.execute(text("SELECT payload FROM ile_observation_records WHERE tenant_id=:tenant ORDER BY id"),{"tenant":tenant}).scalars().all()
-    withdrawn=connection.execute(text("SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"),{"tenant":tenant}).scalars().all()
-    return replay_evidence(obs,withdrawn)
+    owner = connection.execute(
+        text("SELECT id FROM tenants WHERE id=:tenant"), {"tenant": tenant}
+    ).scalar_one_or_none()
+    if owner is None:
+        return None
+    obs = (
+        connection.execute(
+            text("SELECT payload FROM ile_observation_records WHERE tenant_id=:tenant ORDER BY id"),
+            {"tenant": tenant},
+        )
+        .scalars()
+        .all()
+    )
+    withdrawn = (
+        connection.execute(
+            text(
+                "SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"
+            ),
+            {"tenant": tenant},
+        )
+        .scalars()
+        .all()
+    )
+    return replay_evidence(obs, withdrawn)
 
-def locked_evidence(connection,tenant):
+
+def locked_evidence(connection, tenant):
     """Read the same existing tenant ledger at canonical admission. NOWAIT
     avoids deadlock on the async evidence writer's tenant lock. No evidence
     mutation or alternative induction owner.
     """
     from sqlalchemy.exc import OperationalError
+
     try:
         with connection.begin_nested():
-            owner=connection.execute(text("SELECT id FROM tenants WHERE id=:tenant FOR NO KEY UPDATE NOWAIT"),
-                                     {"tenant":tenant}).scalar_one_or_none()
-            if owner is None:return None
-            obs=connection.execute(text("SELECT payload FROM ile_observation_records WHERE tenant_id=:tenant ORDER BY id"),
-                                   {"tenant":tenant}).scalars().all()
-            withdrawn=connection.execute(text("SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"),
-                                         {"tenant":tenant}).scalars().all()
-            return replay_evidence(obs,withdrawn)
+            owner = connection.execute(
+                text("SELECT id FROM tenants WHERE id=:tenant FOR NO KEY UPDATE NOWAIT"),
+                {"tenant": tenant},
+            ).scalar_one_or_none()
+            if owner is None:
+                return None
+            obs = (
+                connection.execute(
+                    text(
+                        "SELECT payload FROM ile_observation_records WHERE tenant_id=:tenant ORDER BY id"
+                    ),
+                    {"tenant": tenant},
+                )
+                .scalars()
+                .all()
+            )
+            withdrawn = (
+                connection.execute(
+                    text(
+                        "SELECT identity FROM ile_observation_withdrawals WHERE tenant_id=:tenant ORDER BY id"
+                    ),
+                    {"tenant": tenant},
+                )
+                .scalars()
+                .all()
+            )
+            return replay_evidence(obs, withdrawn)
     except OperationalError:
         return None
 
@@ -83,7 +126,9 @@ class SQLAlchemyObservationStore:
             # with FK KEY SHARE checks by the canonical execution ledger.
             # An async FOR UPDATE holder can otherwise deadlock a synchronous
             # canonical insertion on the same event loop.
-            select(Tenant.id).where(Tenant.id == self._tenant_id).with_for_update(key_share=True)
+            select(Tenant.id)
+            .where(Tenant.id == self._tenant_id)
+            .with_for_update(key_share=True)
         )
         if result.scalar_one_or_none() is None:
             raise ValueError("tenant does not exist")
@@ -101,17 +146,23 @@ class SQLAlchemyObservationStore:
             .order_by(ILEObservationWithdrawal.id)
         )
         withdrawn = [row[0] for row in withdrawals_result.all()]
-        return replay_evidence(observations,withdrawn)
+        return replay_evidence(observations, withdrawn)
 
     async def snapshot(self) -> ObservationLedger:
         """Read and validate this tenant's complete ledger."""
         async with self._session_factory() as session:
             async with session.begin():
-                if session.bind.dialect.name=="postgresql":
-                    await session.connection(execution_options={"isolation_level":"REPEATABLE READ"})
-                    owner=await session.execute(select(Tenant.id).where(Tenant.id==self._tenant_id))
-                    if owner.scalar_one_or_none() is None:raise ValueError("tenant does not exist")
-                else:await self._lock_tenant(session)
+                if session.bind.dialect.name == "postgresql":
+                    await session.connection(
+                        execution_options={"isolation_level": "REPEATABLE READ"}
+                    )
+                    owner = await session.execute(
+                        select(Tenant.id).where(Tenant.id == self._tenant_id)
+                    )
+                    if owner.scalar_one_or_none() is None:
+                        raise ValueError("tenant does not exist")
+                else:
+                    await self._lock_tenant(session)
                 return await self._snapshot(session)
 
     async def append_frame(self, rows: tuple[Observation, ...]) -> ObservationLedger:

@@ -67,18 +67,27 @@ def validate_plan(tasks: list[dict], cap: int, max_tasks: int = 256) -> dict:
                 raise ValueError("invalid bounded task criteria")
         if "artifact_contract" in task:
             from .artifacts import KINDS
-            if KINDS.get(role)!=task["artifact_contract"] or not deps:
+
+            if KINDS.get(role) != task["artifact_contract"] or not deps:
                 raise ValueError("invalid downstream artifact contract")
         nodes[key] = deepcopy(task)
-    typed=[n for n in nodes.values() if "artifact_contract" in n]
+    typed = [n for n in nodes.values() if "artifact_contract" in n]
     if typed:
-        research={k for k,n in nodes.items() if n["role"]=="researcher" and "criteria" in n and not n["deps"]}
-        roles={n["role"]:n["id"] for n in typed}
-        if (not research or len(typed)!=3 or set(roles)!={"analyst","writer","reviewer"}
-            or len(nodes)!=len(research)+3
-            or set(nodes[roles["analyst"]]["deps"])!=research
-            or nodes[roles["writer"]]["deps"]!=[roles["analyst"]]
-            or nodes[roles["reviewer"]]["deps"]!=[roles["writer"]]):
+        research = {
+            k
+            for k, n in nodes.items()
+            if n["role"] == "researcher" and "criteria" in n and not n["deps"]
+        }
+        roles = {n["role"]: n["id"] for n in typed}
+        if (
+            not research
+            or len(typed) != 3
+            or set(roles) != {"analyst", "writer", "reviewer"}
+            or len(nodes) != len(research) + 3
+            or set(nodes[roles["analyst"]]["deps"]) != research
+            or nodes[roles["writer"]]["deps"] != [roles["analyst"]]
+            or nodes[roles["reviewer"]]["deps"] != [roles["writer"]]
+        ):
             raise ValueError("invalid verified report graph")
     if sum(t["cap"] for t in nodes.values()) > cap:
         raise ValueError("Child caps exceed parent")
@@ -121,54 +130,80 @@ class Workforce:
 
     @staticmethod
     def busy_workforces(db, tenant):
-        return {r["intent"]["metadata"]["workforce_id"] for r in db["commands"].values()
-                if r["tenant"]==tenant and r["state"] not in TERMINAL
-                and "workforce_plan" in r["intent"]
-                and r["intent"].get("metadata",{}).get("workforce_id")}
+        return {
+            r["intent"]["metadata"]["workforce_id"]
+            for r in db["commands"].values()
+            if r["tenant"] == tenant
+            and r["state"] not in TERMINAL
+            and "workforce_plan" in r["intent"]
+            and r["intent"].get("metadata", {}).get("workforce_id")
+        }
 
     @staticmethod
     def direct_role(intent):
         """Standalone typed work consumes one role. A child consumes the
         parent's existing reservation, never a second resource unit."""
-        if "parent" in intent or "workforce_plan" in intent:return None
-        payload=intent.get("effects",{}).get("work",{})
-        if "criteria" in payload and payload["criteria"].get("capability")=="researcher":return "researcher"
-        if payload.get("specialized_contract") in ("numeric_summary","financial_summary") and payload.get("role")=="analyst":return "analyst"
-        if payload.get("specialized_contract")=="arithmetic_candidate" and payload.get("role")=="developer":return "developer"
+        if "parent" in intent or "workforce_plan" in intent:
+            return None
+        payload = intent.get("effects", {}).get("work", {})
+        if "criteria" in payload and payload["criteria"].get("capability") == "researcher":
+            return "researcher"
+        if (
+            payload.get("specialized_contract") in ("numeric_summary", "financial_summary")
+            and payload.get("role") == "analyst"
+        ):
+            return "analyst"
+        if (
+            payload.get("specialized_contract") == "arithmetic_candidate"
+            and payload.get("role") == "developer"
+        ):
+            return "developer"
         return None
 
     @staticmethod
-    def capacity_view(repo,db,tenant,principal,ids=()):
+    def capacity_view(repo, db, tenant, principal, ids=()):
         """Count reserved role units on active authoritative plans, not agents
         listed in the catalog or financial reserves. Terminal parents release."""
         from collections import Counter
-        read=getattr(repo,"workforce_capacity",None)
-        inventory=read(tenant,principal,ids) if read else None
-        if inventory is None:return None
-        occupied=Counter()
-        for parent,plan in db["plans"].items():
-            row=db["commands"].get(parent)
-            if row and row["tenant"]==tenant and row["state"] not in TERMINAL:
+
+        read = getattr(repo, "workforce_capacity", None)
+        inventory = read(tenant, principal, ids) if read else None
+        if inventory is None:
+            return None
+        occupied = Counter()
+        for parent, plan in db["plans"].items():
+            row = db["commands"].get(parent)
+            if row and row["tenant"] == tenant and row["state"] not in TERMINAL:
                 occupied.update(n["role"] for n in plan["nodes"].values())
         for row in db["commands"].values():
-            if row["tenant"]==tenant and row["state"] not in TERMINAL:
-                role=Workforce.direct_role(row["intent"])
-                if role:occupied[role]+=1
-        caps=inventory["caps"]
-        return {"caps":caps,"roles":inventory["roles"],
-                "free":{r:max(0,caps.get(r,0)-occupied.get(r,0)) for r in sorted(CAPACITY_ROLES)}}
+            if row["tenant"] == tenant and row["state"] not in TERMINAL:
+                role = Workforce.direct_role(row["intent"])
+                if role:
+                    occupied[role] += 1
+        caps = inventory["caps"]
+        return {
+            "caps": caps,
+            "roles": inventory["roles"],
+            "free": {
+                r: max(0, caps.get(r, 0) - occupied.get(r, 0)) for r in sorted(CAPACITY_ROLES)
+            },
+        }
 
     @staticmethod
-    def fits_roles(roles,free):
-        return bool(roles) and all(type(v) is int and 0<v<=free.get(r,0) for r,v in roles.items())
+    def fits_roles(roles, free):
+        return bool(roles) and all(
+            type(v) is int and 0 < v <= free.get(r, 0) for r, v in roles.items()
+        )
 
-    def allows_plan(self,db,tenant,principal,intent,nodes):
+    def allows_plan(self, db, tenant, principal, intent, nodes):
         from collections import Counter
-        wf=intent.get("metadata",{}).get("workforce_id")
-        view=self.capacity_view(self.repo,db,tenant,principal,[wf] if wf else [])
-        if view is None:return True
-        roles=dict(Counter(n["role"] for n in nodes.values()))
-        return (not wf or view["roles"].get(wf)==roles) and self.fits_roles(roles,view["free"])
+
+        wf = intent.get("metadata", {}).get("workforce_id")
+        view = self.capacity_view(self.repo, db, tenant, principal, [wf] if wf else [])
+        if view is None:
+            return True
+        roles = dict(Counter(n["role"] for n in nodes.values()))
+        return (not wf or view["roles"].get(wf) == roles) and self.fits_roles(roles, view["free"])
 
     @staticmethod
     def parent_intent(tasks: list[dict], cap: int, deadline: int, *, paper=False) -> dict:
@@ -185,12 +220,19 @@ class Workforce:
         return intent
 
     @staticmethod
-    def valid_native_plan(intent,nodes):
-        if intent.get("execution")!="ile_verified_plan":return True
-        return (not intent.get("effects") and intent.get("metadata",{}).get("entry")=="workforce"
-            and 1<=len(nodes)<=11
-            and all(("criteria" in node and 1<=node["criteria"]["quantity"]<=10)
-                    or "artifact_contract" in node for node in nodes.values()))
+    def valid_native_plan(intent, nodes):
+        if intent.get("execution") != "ile_verified_plan":
+            return True
+        return (
+            not intent.get("effects")
+            and intent.get("metadata", {}).get("entry") == "workforce"
+            and 1 <= len(nodes) <= 11
+            and all(
+                ("criteria" in node and 1 <= node["criteria"]["quantity"] <= 10)
+                or "artifact_contract" in node
+                for node in nodes.values()
+            )
+        )
 
     def attach(
         self,
@@ -211,7 +253,7 @@ class Workforce:
             if (
                 row["intent"].get("workforce_plan") != fingerprint(nodes)
                 or row["intent"].get("cap") != cap
-                or not self.valid_native_plan(row["intent"],nodes)
+                or not self.valid_native_plan(row["intent"], nodes)
             ):
                 return None
             plan = {
@@ -222,7 +264,8 @@ class Workforce:
             }
             if parent in db["plans"]:
                 return True if db["plans"][parent] == plan else None
-            if not self.allows_plan(db,tenant,principal,row["intent"],nodes):return None
+            if not self.allows_plan(db, tenant, principal, row["intent"], nodes):
+                return None
             if row["state"] != "queued" or row["cancel"]:
                 return None
             db["plans"][parent] = plan
@@ -232,21 +275,30 @@ class Workforce:
 
     def stage_plan(self, db, tenant, principal, token, intent, grant, tasks, cap):
         """Same admission and plan transaction, usable by the canonical scheduler."""
-        nodes=validate_plan(tasks,cap)
-        if intent.get("workforce_plan")!=fingerprint(nodes) or intent.get("cap")!=cap or not self.valid_native_plan(intent,nodes):
+        nodes = validate_plan(tasks, cap)
+        if (
+            intent.get("workforce_plan") != fingerprint(nodes)
+            or intent.get("cap") != cap
+            or not self.valid_native_plan(intent, nodes)
+        ):
             return None
-        key=self.admission.stage(db,tenant,principal,token,intent,grant)
-        if key is None:return None
-        plan={"nodes":nodes,"cap":cap,"tenant":tenant,"principal":principal}
-        if key in db["plans"]:return key if db["plans"][key]==plan else None
-        if not self.allows_plan(db,tenant,principal,intent,nodes):return None
-        db["plans"][key]=plan
+        key = self.admission.stage(db, tenant, principal, token, intent, grant)
+        if key is None:
+            return None
+        plan = {"nodes": nodes, "cap": cap, "tenant": tenant, "principal": principal}
+        if key in db["plans"]:
+            return key if db["plans"][key] == plan else None
+        if not self.allows_plan(db, tenant, principal, intent, nodes):
+            return None
+        db["plans"][key] = plan
         return key
 
     def admit_plan(self, tenant, principal, token, intent, grant, tasks, cap):
         """Commit parent command, liability and immutable plan together."""
-        return self.repo.transact(lambda db:self.stage_plan(db,tenant,principal,token,intent,grant,tasks,cap),
-                                  scope=("workforce",tenant))
+        return self.repo.transact(
+            lambda db: self.stage_plan(db, tenant, principal, token, intent, grant, tasks, cap),
+            scope=("workforce", tenant),
+        )
 
     @staticmethod
     def accepted(row: dict | None, key: str) -> bool:
@@ -262,7 +314,10 @@ class Workforce:
         row = db["commands"].get(parent)
         if not plan or not row or row["cancel"] or row["state"] != "executing":
             return None
-        if min(row["expires"], row["intent"]["deadline"]) <= self.repo.now or row["lease"]<=self.repo.lease_now:
+        if (
+            min(row["expires"], row["intent"]["deadline"]) <= self.repo.now
+            or row["lease"] <= self.repo.lease_now
+        ):
             return None
         node = plan["nodes"].get(task)
         if not node:
@@ -275,9 +330,13 @@ class Workforce:
                 return None
             if "artifact_contract" in node:
                 from .artifacts import proof_binding
-                verified=proof_binding(db,child,self.repo.proof_reader,row["tenant"],row["principal"])
-                if verified is None:return None
-                evidence[dep]=verified[0]
+
+                verified = proof_binding(
+                    db, child, self.repo.proof_reader, row["tenant"], row["principal"]
+                )
+                if verified is None:
+                    return None
+                evidence[dep] = verified[0]
             else:
                 evidence[dep] = {
                     "command": child,
@@ -304,17 +363,18 @@ class Workforce:
             intent["effects"]["work"]["criteria"] = deepcopy(node["criteria"])
             intent["effects"]["work"]["effect_kind"] = "fixture_read_only"
         if "artifact_contract" in node:
-            intent["effects"]["work"]["artifact_contract"]=node["artifact_contract"]
-            intent["effects"]["work"]["effect_kind"]="fixture_read_only"
-        if row["intent"].get("execution")=="ile_verified_plan":
+            intent["effects"]["work"]["artifact_contract"] = node["artifact_contract"]
+            intent["effects"]["work"]["effect_kind"] = "fixture_read_only"
+        if row["intent"].get("execution") == "ile_verified_plan":
             if "criteria" in node:
-                intent["effects"]["work"]["execution"]="ile_read_only"
+                intent["effects"]["work"]["execution"] = "ile_read_only"
             elif "artifact_contract" in node:
-                intent["effects"]["work"]["execution"]="native_contract"
-            else:return None
+                intent["effects"]["work"]["execution"] = "native_contract"
+            else:
+                return None
         if row["intent"].get("source_mode"):
-            intent["effects"]["work"]["source_mode"]=row["intent"]["source_mode"]
-            intent["effects"]["work"]["effect_kind"]="public_source_read"
+            intent["effects"]["work"]["source_mode"] = row["intent"]["source_mode"]
+            intent["effects"]["work"]["effect_kind"] = "public_source_read"
         if "paper_quote" in row["intent"]:
             intent["paper_parent"] = parent
         return intent

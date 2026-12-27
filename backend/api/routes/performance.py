@@ -76,20 +76,30 @@ class PerformanceTrend(BaseModel):
 
 
 def _build_performance_metrics(agent: Agent, db: Session, user: dict) -> AgentPerformanceMetrics:
-    rt=require_runtime()
-    state=rt.repo.tenant_snapshot(user["tenant_id"])
-    rows={k:r for k,r in state["commands"].items() if r["principal"]==user["user_id"]
-          and (r.get("authorization") or {}).get("scope",{}).get("actor")==agent.id
-          and "workforce_plan" not in r["intent"]}
-    successful=sum(r["state"]=="succeeded" for r in rows.values())
-    failed=sum(r["state"]=="failed" for r in rows.values())
-    pending=sum(r["state"] not in ("succeeded","failed","cancelled") for r in rows.values())
-    actual_cents=sum(p["cost_cents"] for p in state["proofs"].values() if p["command"] in rows)
-    measured=sum(r["state"] in ("succeeded","failed") for r in rows.values())
-    return AgentPerformanceMetrics(agent_id=agent.id,agent_type=agent.type,total_missions=len(rows),
-        successful_missions=successful,failed_missions=failed,
-        success_rate=round(successful/measured,4) if measured else 0,
-        average_cost=round(actual_cents/100/len(rows),4) if rows else 0,pending_missions=pending)
+    rt = require_runtime()
+    state = rt.repo.tenant_snapshot(user["tenant_id"])
+    rows = {
+        k: r
+        for k, r in state["commands"].items()
+        if r["principal"] == user["user_id"]
+        and (r.get("authorization") or {}).get("scope", {}).get("actor") == agent.id
+        and "workforce_plan" not in r["intent"]
+    }
+    successful = sum(r["state"] == "succeeded" for r in rows.values())
+    failed = sum(r["state"] == "failed" for r in rows.values())
+    pending = sum(r["state"] not in ("succeeded", "failed", "cancelled") for r in rows.values())
+    actual_cents = sum(p["cost_cents"] for p in state["proofs"].values() if p["command"] in rows)
+    measured = sum(r["state"] in ("succeeded", "failed") for r in rows.values())
+    return AgentPerformanceMetrics(
+        agent_id=agent.id,
+        agent_type=agent.type,
+        total_missions=len(rows),
+        successful_missions=successful,
+        failed_missions=failed,
+        success_rate=round(successful / measured, 4) if measured else 0,
+        average_cost=round(actual_cents / 100 / len(rows), 4) if rows else 0,
+        pending_missions=pending,
+    )
 
 
 # ============================================================================
@@ -110,7 +120,7 @@ async def get_all_agent_performance(
     """
     agents: List[Agent] = db.query(Agent).filter(Agent.tenant_id == current_user["tenant_id"]).all()
 
-    return [_build_performance_metrics(agent, db,current_user) for agent in agents]
+    return [_build_performance_metrics(agent, db, current_user) for agent in agents]
 
 
 @router.get("/agents/{agent_id}", response_model=AgentPerformanceMetrics)
@@ -139,7 +149,7 @@ async def get_agent_performance(
             detail=f"Agent '{agent_id}' not found",
         )
 
-    return _build_performance_metrics(agent, db,current_user)
+    return _build_performance_metrics(agent, db, current_user)
 
 
 @router.get("/improvements", response_model=List[ImprovementEvent])
@@ -151,7 +161,9 @@ async def get_improvement_history(
     db: Session = Depends(get_db),
 ):
     require_runtime()
-    raise HTTPException(503,"Verified activation/time-series evidence is not yet available through this contract")
+    raise HTTPException(
+        503, "Verified activation/time-series evidence is not yet available through this contract"
+    )
 
 
 @router.get("/trends/{agent_id}", response_model=List[PerformanceTrend])
@@ -162,7 +174,9 @@ async def get_performance_trends(
     db: Session = Depends(get_db),
 ):
     require_runtime()
-    raise HTTPException(503,"Verified activation/time-series evidence is not yet available through this contract")
+    raise HTTPException(
+        503, "Verified activation/time-series evidence is not yet available through this contract"
+    )
 
 
 @router.post("/trigger-improvement/{agent_id}")
@@ -172,4 +186,6 @@ async def trigger_manual_improvement(
     db: Session = Depends(get_db),
 ):
     require_runtime()
-    raise HTTPException(503,"Verified activation/time-series evidence is not yet available through this contract")
+    raise HTTPException(
+        503, "Verified activation/time-series evidence is not yet available through this contract"
+    )

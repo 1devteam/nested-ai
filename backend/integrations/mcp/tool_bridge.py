@@ -160,8 +160,14 @@ class MCPToolServer:
 
             tool = self.tool.new_session() if isinstance(self.tool, SearchMemoryTool) else self.tool
             from backend.core.execution.profile import allows_tool
-            if not allows_tool(name,arguments):
-                return {"content":[{"type":"text","text":"Canonical effect permission unavailable"}],"isError":True}
+
+            if not allows_tool(name, arguments):
+                return {
+                    "content": [
+                        {"type": "text", "text": "Canonical effect permission unavailable"}
+                    ],
+                    "isError": True,
+                }
             result = await tool.execute(**arguments)
             return {
                 "content": [{"type": "text", "text": json.dumps(result, default=str)}],
@@ -289,7 +295,8 @@ class MCPToolBridge:
 
         try:
             from backend.core.execution.profile import allows_tool
-            if not allows_tool(tool_name,arguments):
+
+            if not allows_tool(tool_name, arguments):
                 return "Error: canonical effect permission unavailable"
             result = await tool.execute(**arguments)
             return json.dumps(result, default=str)

@@ -421,7 +421,6 @@ class NATSEventBus:
         """Check if event bus is connected"""
         return self._connected
 
-
     async def execution_stream(self, namespace: str):
         """Strict JetStream transport for immutable execution-event hints.
 
@@ -429,6 +428,7 @@ class NATSEventBus:
         """
         import re
         from nats.js.errors import NotFoundError
+
         if not re.fullmatch("[a-z0-9_]{1,40}", namespace):
             raise ValueError("invalid execution stream namespace")
         if not self.nc or not self.nc.is_connected or self.js is None:
@@ -440,17 +440,23 @@ class NATSEventBus:
                 raise ValueError("execution stream subject mismatch")
         except NotFoundError:
             await self.js.add_stream(name=stream, subjects=[subject])
-        subscription = await self.js.pull_subscribe(subject, durable="execution_worker", stream=stream)
+        subscription = await self.js.pull_subscribe(
+            subject, durable="execution_worker", stream=stream
+        )
         return stream, subject, subscription
 
     async def publish_execution_hint(self, stream, subject, event_id):
         """Return real broker acknowledgement, not a business-effect receipt."""
         from backend.core.execution.identity import fingerprint
+
         if self.js is None or not self.nc or not self.nc.is_connected:
             raise ConnectionError("execution JetStream unavailable")
         ack = await self.js.publish(
-            subject, json.dumps({"event_id":event_id}).encode(),
-            headers={"Nats-Msg-Id":fingerprint([subject,event_id])}, timeout=2)
+            subject,
+            json.dumps({"event_id": event_id}).encode(),
+            headers={"Nats-Msg-Id": fingerprint([subject, event_id])},
+            timeout=2,
+        )
         if ack.stream != stream or ack.seq <= 0:
             raise ValueError("unexpected broker acknowledgement")
         return ack
@@ -469,4 +475,3 @@ async def get_event_bus() -> NATSEventBus:
     if not event_bus.is_connected():
         await event_bus.connect()
     return event_bus
-

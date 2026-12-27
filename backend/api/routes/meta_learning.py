@@ -24,15 +24,19 @@ metrics = get_metrics()
 
 
 @router.get("/performance/{agent_id}")
-async def get_agent_performance(agent_id:str,user:dict=Depends(get_current_user),db:Session=Depends(get_db)):
-    result=await performance.get_agent_performance(agent_id,user,db)
+async def get_agent_performance(
+    agent_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    result = await performance.get_agent_performance(agent_id, user, db)
     return result.model_dump()
 
 
 @router.get("/performance")
-async def get_all_agent_performance(user:dict=Depends(get_current_user),db:Session=Depends(get_db)):
-    rows=await performance.get_all_agent_performance(user,db)
-    return {"total_agents":len(rows),"agents":{r.agent_id:r.model_dump() for r in rows}}
+async def get_all_agent_performance(
+    user: dict = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    rows = await performance.get_all_agent_performance(user, db)
+    return {"total_agents": len(rows), "agents": {r.agent_id: r.model_dump() for r in rows}}
 
 
 @router.get("/leaderboard")
@@ -142,7 +146,10 @@ async def get_recommendations(agent_id: str):
 @router.post("/optimize/{agent_id}")
 async def auto_optimize_agent(agent_id: str):
     require_runtime()
-    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
+    raise HTTPException(
+        409,
+        "Only independently verified ILE observations and authorized activation may affect learning",
+    )
 
 
 @router.get("/configuration/{agent_id}")
@@ -265,17 +272,26 @@ async def get_meta_learning_stats():
 @router.post("/record-outcome")
 async def record_mission_outcome(outcome: dict):
     require_runtime()
-    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
+    raise HTTPException(
+        409,
+        "Only independently verified ILE observations and authorized activation may affect learning",
+    )
 
 
 @router.delete("/clear-data")
 async def clear_performance_data():
     require_runtime()
-    raise HTTPException(409,"Only independently verified ILE observations and authorized activation may affect learning")
+    raise HTTPException(
+        409,
+        "Only independently verified ILE observations and authorized activation may affect learning",
+    )
 
 
 @router.get("/qualification")
-async def capability_qualification(capability:str=Query(min_length=1,max_length=128),
-                                   category:str=Query(min_length=1,max_length=128),user=Depends(get_current_user)):
-    rt=require_runtime()
-    return await rt.observer.qualification(user["tenant_id"],capability,category)
+async def capability_qualification(
+    capability: str = Query(min_length=1, max_length=128),
+    category: str = Query(min_length=1, max_length=128),
+    user=Depends(get_current_user),
+):
+    rt = require_runtime()
+    return await rt.observer.qualification(user["tenant_id"], capability, category)

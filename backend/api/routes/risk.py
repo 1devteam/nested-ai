@@ -126,15 +126,30 @@ class MitigationStrategyResponse(BaseModel):
 
 from fastapi import Depends
 from backend.api.routes.auth import get_current_user
-from backend.api.routes.approval import approval_action,approval_owner
+from backend.api.routes.approval import approval_action, approval_owner
+
 
 def _risk_approval(row):
-    meta=row["metadata"]
-    return {"request_id":row["id"],"asset_id":row["agent_id"],"operation":row["tool_name"],
-            "requester_id":meta["requested_by"],"risk_tier":meta["risk_tier"],"risk_score":meta["risk_score"] or 0.0,
-            "state":row["status"],"created_at":row["requested_at"],"required_approver_level":meta["required_authority"],
-            "approver_id":row["approved_by"],"approved_at":row["approved_at"],"rejection_reason":meta["rejection_reason"],
-            "escalation_reason":None,"justification":row["reason"],"notes":None,"expires_at":row["expires_at"]}
+    meta = row["metadata"]
+    return {
+        "request_id": row["id"],
+        "asset_id": row["agent_id"],
+        "operation": row["tool_name"],
+        "requester_id": meta["requested_by"],
+        "risk_tier": meta["risk_tier"],
+        "risk_score": meta["risk_score"] or 0.0,
+        "state": row["status"],
+        "created_at": row["requested_at"],
+        "required_approver_level": meta["required_authority"],
+        "approver_id": row["approved_by"],
+        "approved_at": row["approved_at"],
+        "rejection_reason": meta["rejection_reason"],
+        "escalation_reason": None,
+        "justification": row["reason"],
+        "notes": None,
+        "expires_at": row["expires_at"],
+    }
+
 
 @router.post("/assets/{asset_id}/calculate", response_model=RiskScoreResponse)
 async def calculate_risk_score(asset_id: str):
@@ -255,58 +270,75 @@ async def recalculate_all_scores():
 
 
 @router.post("/approvals", response_model=ApprovalRequestResponse)
-async def create_approval_request(request: ApprovalRequestCreate, user:dict=Depends(get_current_user)):
+async def create_approval_request(
+    request: ApprovalRequestCreate, user: dict = Depends(get_current_user)
+):
     approval_owner()
-    raise HTTPException(409,"Approval originates from a scoped work proposal")
+    raise HTTPException(409, "Approval originates from a scoped work proposal")
 
 
 @router.get("/approvals/{request_id}", response_model=ApprovalRequestResponse)
-async def get_approval_request(request_id: str, user:dict=Depends(get_current_user)):
-    return _risk_approval(approval_action(user,request_id))
+async def get_approval_request(request_id: str, user: dict = Depends(get_current_user)):
+    return _risk_approval(approval_action(user, request_id))
 
 
 @router.get("/approvals", response_model=List[ApprovalRequestResponse])
 async def get_pending_approvals(
-    approver_level: Optional[int] = Query(None, description="Filter by authority level"),user:dict=Depends(get_current_user)):
-    rows=approval_owner().scoped_approvals(user["tenant_id"],user["user_id"],"pending")
-    if rows is None:raise HTTPException(403,"Approval scope unavailable")
+    approver_level: Optional[int] = Query(None, description="Filter by authority level"),
+    user: dict = Depends(get_current_user),
+):
+    rows = approval_owner().scoped_approvals(user["tenant_id"], user["user_id"], "pending")
+    if rows is None:
+        raise HTTPException(403, "Approval scope unavailable")
     return [_risk_approval(r) for r in rows]
 
 
 @router.post("/approvals/{request_id}/approve", response_model=ApprovalRequestResponse)
-async def approve_request(request_id: str, action: ApprovalAction, user:dict=Depends(get_current_user)):
-    return _risk_approval(approval_action(user,request_id,"approve",action.approver_id))
+async def approve_request(
+    request_id: str, action: ApprovalAction, user: dict = Depends(get_current_user)
+):
+    return _risk_approval(approval_action(user, request_id, "approve", action.approver_id))
 
 
 @router.post("/approvals/{request_id}/reject", response_model=ApprovalRequestResponse)
-async def reject_request(request_id: str, action: ApprovalAction, user:dict=Depends(get_current_user)):
-    return _risk_approval(approval_action(user,request_id,"reject",action.approver_id,action.reason))
+async def reject_request(
+    request_id: str, action: ApprovalAction, user: dict = Depends(get_current_user)
+):
+    return _risk_approval(
+        approval_action(user, request_id, "reject", action.approver_id, action.reason)
+    )
 
 
 @router.post("/approvals/{request_id}/escalate", response_model=ApprovalRequestResponse)
-async def escalate_request(request_id: str, escalation: EscalationRequest, user:dict=Depends(get_current_user)):
+async def escalate_request(
+    request_id: str, escalation: EscalationRequest, user: dict = Depends(get_current_user)
+):
     approval_owner()
-    raise HTTPException(409,"A new risk requirement must be evaluated through the exact proposal")
+    raise HTTPException(409, "A new risk requirement must be evaluated through the exact proposal")
 
 
 @router.get("/approvals/asset/{asset_id}/history", response_model=List[ApprovalRequestResponse])
-async def get_approval_history(asset_id: str, user:dict=Depends(get_current_user)):
-    rows=approval_owner().scoped_approvals(user["tenant_id"],user["user_id"],asset_id=asset_id)
-    if rows is None:raise HTTPException(403,"Approval scope unavailable")
+async def get_approval_history(asset_id: str, user: dict = Depends(get_current_user)):
+    rows = approval_owner().scoped_approvals(user["tenant_id"], user["user_id"], asset_id=asset_id)
+    if rows is None:
+        raise HTTPException(403, "Approval scope unavailable")
     return [_risk_approval(r) for r in rows]
 
 
 @router.get("/approvals/check/{asset_id}", response_model=dict)
 async def check_approval_required(
-    asset_id: str, operation: str = Query(..., description="Operation"), user:dict=Depends(get_current_user)):
+    asset_id: str,
+    operation: str = Query(..., description="Operation"),
+    user: dict = Depends(get_current_user),
+):
     approval_owner()
-    raise HTTPException(422,"Approval requires an exact canonical operation")
+    raise HTTPException(422, "Approval requires an exact canonical operation")
 
 
 @router.post("/approvals/{request_id}/execute", response_model=ApprovalRequestResponse)
-async def mark_executed(request_id: str, user:dict=Depends(get_current_user)):
+async def mark_executed(request_id: str, user: dict = Depends(get_current_user)):
     approval_owner()
-    raise HTTPException(409,"Execution requires canonical worker and independent evidence")
+    raise HTTPException(409, "Execution requires canonical worker and independent evidence")
 
 
 # ============================================================================

@@ -77,7 +77,7 @@ class MissionExecutor:
         self.status_callback = None
         self.canonical_performer = False
 
-    async def _credit_charge(self,**kwargs):
+    async def _credit_charge(self, **kwargs):
         if self.canonical_performer:
             return None  # estimate only; actual fixture expense is receipt-bound
         return await self.marketplace.charge(**kwargs)
@@ -199,7 +199,11 @@ class MissionExecutor:
                         "status": "REJECTED",
                         "reason": validation_result["reason"],
                         "risk_score": validation_result["risk_score"],
-                        **({"pre_work_denied":"guardian_denied"} if isinstance(getattr(self.llm_service,"paper_model",None),str) else {}),
+                        **(
+                            {"pre_work_denied": "guardian_denied"}
+                            if isinstance(getattr(self.llm_service, "paper_model", None), str)
+                            else {}
+                        ),
                     }
 
                 # Phase 2: Commander analyzes and plans
@@ -211,7 +215,11 @@ class MissionExecutor:
                 except PaperPlanDenied:
                     # No performer or tool has been invoked. This is a known
                     # pre-work rejection, not inference of an unknown effect.
-                    return {"mission_id":mission_id,"status":"REJECTED","pre_work_denied":"invalid_plan"}
+                    return {
+                        "mission_id": mission_id,
+                        "status": "REJECTED",
+                        "pre_work_denied": "invalid_plan",
+                    }
 
                 # Update status to RUNNING with complexity
                 get_metrics().record_mission_start(complexity=plan.get("complexity", "unknown"))
@@ -307,7 +315,11 @@ class MissionExecutor:
 
             except PaperModelUnavailable:
                 # Only Guardian/Commander invoke the typed pre-work wrapper.
-                return {"mission_id":mission_id,"status":"REJECTED","pre_work_denied":"model_unavailable"}
+                return {
+                    "mission_id": mission_id,
+                    "status": "REJECTED",
+                    "pre_work_denied": "model_unavailable",
+                }
             except Exception as e:
                 if span is not None:
                     span.record_exception(e)
@@ -345,13 +357,15 @@ class MissionExecutor:
 
                 return {"mission_id": mission_id, "status": "ERROR", "error": str(e)}
 
-    async def _pre_work_model_response(self,llm,messages):
-        if not isinstance(getattr(self.llm_service,"paper_model",None),str):
+    async def _pre_work_model_response(self, llm, messages):
+        if not isinstance(getattr(self.llm_service, "paper_model", None), str):
             return await llm.ainvoke(messages)
         import httpx
         from ollama import ResponseError
-        try:return await llm.ainvoke(messages)
-        except (httpx.HTTPError,ResponseError,ConnectionError,TimeoutError):
+
+        try:
+            return await llm.ainvoke(messages)
+        except (httpx.HTTPError, ResponseError, ConnectionError, TimeoutError):
             raise PaperModelUnavailable("Configured model response unavailable") from None
 
     async def _validate_mission(
@@ -392,7 +406,7 @@ class MissionExecutor:
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await self._pre_work_model_response(llm,messages)
+            response = await self._pre_work_model_response(llm, messages)
 
             # Parse LLM response (simplified - production would use structured output)
             try:
@@ -469,19 +483,23 @@ class MissionExecutor:
                 "}"
             )
 
-            paper_model=getattr(self.llm_service,"paper_model",None)
-            if isinstance(paper_model,str):user_prompt+=f"\nOnly configured paper model is {paper_model}. Select exactly that model."
+            paper_model = getattr(self.llm_service, "paper_model", None)
+            if isinstance(paper_model, str):
+                user_prompt += (
+                    f"\nOnly configured paper model is {paper_model}. Select exactly that model."
+                )
             messages = [
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await self._pre_work_model_response(llm,messages)
+            response = await self._pre_work_model_response(llm, messages)
 
             try:
                 plan = json.loads(response.content)
             except Exception:
-                if isinstance(paper_model,str):raise PaperPlanDenied("Invalid configured paper plan") from None
+                if isinstance(paper_model, str):
+                    raise PaperPlanDenied("Invalid configured paper plan") from None
                 plan = {
                     "complexity": "simple",
                     "steps": [goal],
@@ -490,12 +508,18 @@ class MissionExecutor:
                     "requires_tools": [],
                 }
 
-            if isinstance(paper_model,str) and (not isinstance(plan,dict) or plan.get("model_selection")!=paper_model
-                or plan.get("complexity") not in ("simple","moderate","complex")
-                or not isinstance(plan.get("steps"),list) or not 0<len(plan["steps"])<=10
-                or any(not isinstance(x,str) or not 0<len(x)<=1000 for x in plan["steps"])
-                or not isinstance(plan.get("requires_tools"),list) or any(x!="web_search" for x in plan["requires_tools"])
-                or type(plan.get("estimated_total_cost")) not in (int,float) or not 0<=plan["estimated_total_cost"]<=100):
+            if isinstance(paper_model, str) and (
+                not isinstance(plan, dict)
+                or plan.get("model_selection") != paper_model
+                or plan.get("complexity") not in ("simple", "moderate", "complex")
+                or not isinstance(plan.get("steps"), list)
+                or not 0 < len(plan["steps"]) <= 10
+                or any(not isinstance(x, str) or not 0 < len(x) <= 1000 for x in plan["steps"])
+                or not isinstance(plan.get("requires_tools"), list)
+                or any(x != "web_search" for x in plan["requires_tools"])
+                or type(plan.get("estimated_total_cost")) not in (int, float)
+                or not 0 <= plan["estimated_total_cost"] <= 100
+            ):
                 raise PaperPlanDenied("Plan outside qualified paper model, tool or work scope")
             # Model text cannot assign the identity of an agent that has not run.
             plan.pop("primary_agent_id", None)
@@ -678,8 +702,12 @@ class MissionExecutor:
             except Exception as e:
                 logger.error(f"Mission {mission_id}: Specialized agent execution failed: {e}")
                 # Configured paper work must never fall back to an unqualified model/path.
-                if isinstance(getattr(self.llm_service,"paper_model",None),str):
-                    return {"status":"FAILED","error":"Configured paper agent unavailable","agents_used":[]}
+                if isinstance(getattr(self.llm_service, "paper_model", None), str):
+                    return {
+                        "status": "FAILED",
+                        "error": "Configured paper agent unavailable",
+                        "agents_used": [],
+                    }
                 # Fall back to simple execution on error
                 logger.info(f"Mission {mission_id}: Falling back to simple execution")
                 return await self._execute_with_agents(mission_id, plan, tenant_id)

@@ -61,7 +61,9 @@ class CreateJobRequest(BaseModel):
     max_runs: Optional[int] = Field(
         None, ge=1, description="Maximum number of runs (None = unlimited)"
     )
-    nominal_start: Optional[str] = Field(None, description="UTC-aware first nominal interval occurrence, catch up in order")
+    nominal_start: Optional[str] = Field(
+        None, description="UTC-aware first nominal interval occurrence, catch up in order"
+    )
 
 
 class UpdateJobRequest(BaseModel):
@@ -111,8 +113,6 @@ class TriggerResponse(BaseModel):
 # =============================================================================
 # Dependency: get SchedulerService from main.py module-level ref
 # =============================================================================
-
-
 
 
 # =============================================================================
@@ -190,7 +190,7 @@ async def update_job(
     """
     require_runtime()
     if request.expected_revision is not None:
-        return current().revise_strategy(current_user,job_id,request)
+        return current().revise_strategy(current_user, job_id, request)
     conflict("Immutable candidate schedule; explicit strategic revision required")
 
 
@@ -261,7 +261,9 @@ async def trigger_job(
 
 
 @router.get("/jobs/{job_id}/economic-history")
-async def economic_history(job_id: str,current_user: dict=Depends(get_current_user)):
-    if not current():raise HTTPException(503,"Canonical economic schedule profile unavailable")
+async def economic_history(job_id: str, current_user: dict = Depends(get_current_user)):
+    if not current():
+        raise HTTPException(503, "Canonical economic schedule profile unavailable")
     from backend.core.execution.economic_cycle import EconomicCycle
-    return EconomicCycle(current()).history(current_user,job_id)
+
+    return EconomicCycle(current()).history(current_user, job_id)

@@ -295,7 +295,7 @@ class PolicyEvaluator:
         elif condition.condition_type == ConditionType.METADATA_FIELD:
             # Field is like "metadata.location" or just "location"
             if condition.field.startswith("operation."):
-                return context.metadata.get(condition.field[len("operation."):])
+                return context.metadata.get(condition.field[len("operation.") :])
             if condition.field.startswith("metadata."):
                 field_name = condition.field[9:]  # Remove "metadata."
                 return context.asset.metadata.get(field_name)
