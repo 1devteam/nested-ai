@@ -201,3 +201,40 @@ Chromium: a deliberately expired access token produced 401, the browser made one
 real server refresh, and the existing authorized agent reappeared. Logout revoked
 both this session's access and refresh tokens; a separate login remained valid.
 Controlled UI tests also verified rejected renewal and the existing mission UI.
+
+### R10: public document research (model remains disabled)
+
+Public homepage service research remains unchanged. A separately delegated
+public document class opens ordinary explicit HTTPS page paths on public
+hosts, using the same ILE interpretation, canonical work owner, public
+provider, independent read-back and receipt-bound observations. It does not
+require registering every individual URL.
+
+For an existing local installation, stop the launcher, pull the selected
+branch, and start once with the explicit class delegation:
+
+```bash
+cd ~/projects/nested-a1
+.venv/bin/python -m scripts.start_a1_local --native-services --allow-public-document-research
+```
+
+Subsequent starts only need `--native-services`. The private state, tenant
+and paper accounting history are retained. The explicit delegation calls the
+existing operator provisioning authority, not a second policy engine. A
+previous homepage-only grant cannot authorize general documents.
+
+Example mission:
+
+> Read the public page at https://www.iana.org/domains/reserved and report its contents. Do not contact anyone.
+
+The result is an attributed, bounded selection of headings, paragraphs and
+list items (prefer the page's main/article region; otherwise body text).
+It is not an exhaustive or inferential summary. Case-sensitive URL paths
+remain intact; redirects, credentials, query strings, ambiguous encoded
+paths, administrative/effect-oriented endpoints, non-global DNS addresses,
+forms, scripts, and subordinate requests remain outside authority. No
+general search-engine discovery or crawling, external writes, real income,
+or customer communication is asserted. Actual application health exposes
+whether document research is configured and the observed discovery/read-back
+counts. The direct network transport still requires reachable DNS and verified
+TLS on the operator machine.

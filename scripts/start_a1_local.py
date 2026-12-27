@@ -84,6 +84,7 @@ def app_env(state, *, configured):
         "PAPER_MODEL_MODE": "disabled", "PAPER_MODEL_NAME": "", "PAPER_MODEL_URL": "",
         "PAPER_RESEARCH_SOURCE": SOURCE,
         "PAPER_PUBLIC_WEBSITE_READ": "true" if state.get("public_web_research") else "false",
+        "PAPER_PUBLIC_DOCUMENT_READ": "true" if state.get("public_document_research") else "false",
         "PAPER_PUBLIC_SOURCE_PROXY": os.environ.get("NESTED_A1_PUBLIC_SOURCE_PROXY", ""),
         "PAPER_WORK_LEASE_SECONDS": "60",
     }
@@ -344,6 +345,8 @@ def main():
                         help="Launch private PostgreSQL and NATS processes, without Docker")
     parser.add_argument("--allow-public-web-research", action="store_true",
                         help="Explicitly delegate read-only public HTTPS homepage research once")
+    parser.add_argument("--allow-public-document-research", action="store_true",
+                        help="Delegate public HTTPS document text research once")
     args = parser.parse_args()
     if args.native_services:
         STATE = ROOT / ".a1-local-native"
@@ -393,12 +396,16 @@ def main():
                     ], cwd=ROOT, env=app_env(state, configured=True), check=True)
                     state["configured"] = True
                     save_private(state_file, state)
-                if args.allow_public_web_research:
+                if args.allow_public_web_research or args.allow_public_document_research:
                     grant_state=state | {"public_web_research":True}
+                    if args.allow_public_document_research:
+                        grant_state["public_document_research"] = True
+                    grant_flag = ("--delegate-public-document-read" if args.allow_public_document_research
+                                  else "--delegate-public-website-read")
                     subprocess.run([sys.executable,"-m","scripts.provision_paper",
                         "--tenant",state["tenant"],"--principal",state["principal"],
                         "--agent","paper-actor","--confirm-paper-only","--research-source",SOURCE,
-                        "--confirm-public-read-only","--delegate-public-website-read"],
+                        "--confirm-public-read-only",grant_flag],
                         cwd=ROOT,env=app_env(grant_state,configured=True),check=True)
                     state=grant_state
                     save_private(state_file,state)

@@ -96,9 +96,7 @@ class ReconciledCooperation(SupportedCooperation):
         if len(source) > 500:
             return DocumentUnderstanding(str(source), (), ("invalid_input",))
         units = [
-            u.strip().rstrip(".")
-            for u in re.split(r"(?<=\.)\s+|;", source.casefold().strip())
-            if u.strip()
+            u.strip().rstrip(".") for u in re.split(r"(?<=\.)\s+|;", source.strip()) if u.strip()
         ]
         try:
             target = self.use("document", units[0], "interpret", "digest")
@@ -106,6 +104,7 @@ class ReconciledCooperation(SupportedCooperation):
             return DocumentUnderstanding(source, (), ("unresolved_document_objective",))
         restrictions = set()
         for unit in units[1:]:
+            unit = unit.casefold()
             pieces = [unit]
             negative = re.fullmatch(r"(do not|don't) (.+)", unit)
             if negative and " or " in negative[2]:

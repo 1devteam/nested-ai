@@ -323,7 +323,7 @@ export interface RuntimeHealth {
   source_data_mode?: string;
   real_income_verified?: boolean;
   public_source_last_read?: { status?: string; at?: string; discovery_requests?: number; readback_requests?: number };
-  public_website_last_read?: { status?: string; at?: string; url?: string; discovery_requests?: number; readback_requests?: number };
+  public_website_last_read?: { documents_enabled?: boolean; status?: string; at?: string; url?: string; discovery_requests?: number; readback_requests?: number };
 }
 export const health = {
   check: async (): Promise<RuntimeHealth> => {

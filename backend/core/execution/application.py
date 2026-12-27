@@ -287,13 +287,13 @@ class Application:
             goal, consumer="scale02_ingress", tenant_id=t, operation_id=operation
         )
         if lang and lang.document_scope:
-            from backend.ile_engine.ile.linguistic.document_scope import PURPOSE, MODE
+            from backend.ile_engine.ile.linguistic.document_scope import PURPOSES, MODE
 
             website, purpose = lang.document_scope
             c = {"website": website, "category": purpose, "quantity": 1, "capability": "researcher"}
             if (
                 not native
-                or purpose != PURPOSE
+                or purpose not in PURPOSES
                 or not getattr(self.provider, "source_for", lambda _: None)(c) == MODE
             ):
                 raise HTTPException(422, "Public website research is not delegated or unavailable")

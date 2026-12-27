@@ -9,7 +9,7 @@ from typing import Any
 from .findings import Findings, _plain, render_findings
 from .language_cooperation_v4 import CooperationV4
 from .language_cooperation_v3 import ScopedUnderstandingV3
-from .document_scope import DocumentUnderstanding
+from .document_scope import DOCUMENT, DocumentUnderstanding
 
 
 def render_findings_v2(
@@ -43,7 +43,12 @@ def render_findings_v2(
             return Findings("blocked", (), "Document assertion unresolved.")
         if expected != observed or row["evidence"] != meaning.document_scope[0]:
             return Findings("blocked", (), "Document different from requested source.")
-        return Findings("complete", (row["id"],), "Supplied homepage assertion: " + row["name"])
+        label = (
+            "Supplied public document assertion: "
+            if meaning.document_scope[1] == DOCUMENT
+            else "Supplied homepage assertion: "
+        )
+        return Findings("complete", (row["id"],), label + row["name"])
     if not isinstance(records, list) or len(records) > 200:
         return render_findings(engine, meaning, records)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)

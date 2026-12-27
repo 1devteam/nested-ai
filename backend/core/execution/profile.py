@@ -246,12 +246,15 @@ def compose_paper(settings):
 
         source = AustinPermits(settings.PAPER_PUBLIC_SOURCE_PROXY)
     website = None
+    documents = getattr(settings, "PAPER_PUBLIC_DOCUMENT_READ", False)
+    if documents and not getattr(settings, "PAPER_PUBLIC_WEBSITE_READ", False):
+        raise RuntimeError("Document research extends existing public website delegation")
     if getattr(settings, "PAPER_PUBLIC_WEBSITE_READ", False):
         if not disabled or not source:
             raise RuntimeError("Public website research requires model-disabled public profile")
         from .public_source import PublicWebsite
 
-        website = PublicWebsite()
+        website = PublicWebsite(allow_documents=documents)
     gateway = PaperGateway(
         settings.PAPER_GATEWAY_URL,
         settings.PAPER_GATEWAY_CREDENTIAL_FILE,
@@ -389,6 +392,7 @@ def compose_paper(settings):
                     config.get("paper_research_source", "fixture") != source_mode
                     or (source and "public_source_read" not in config.get("operations", []))
                     or (website and config.get("paper_public_website_read") is not True)
+                    or (documents and config.get("paper_public_document_read") is not True)
                 ):
                     raise RuntimeError("Explicit tenant research source delegation required")
             state = repo.tenant_snapshot(t)

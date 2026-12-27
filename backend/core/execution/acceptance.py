@@ -78,7 +78,7 @@ def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principa
     if c.get("website"):
         from datetime import datetime, timezone, timedelta
         from .public_source import PublicWebsite
-        from backend.ile_engine.ile.linguistic.document_scope import MODE
+        from backend.ile_engine.ile.linguistic.document_scope import MODE, document_id
 
         if (
             not PublicWebsite.supports(c)
@@ -97,7 +97,7 @@ def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principa
             or not isinstance(ids, list)
             or len(ids) != 1
             or not isinstance(ids[0], str)
-            or not ids[0].startswith("website:")
+            or ids[0] != document_id(c["website"], c["category"])
         ):
             return False
         try:
@@ -107,7 +107,13 @@ def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principa
             ):
                 return False
             row = reader.record(tenant, ids[0])
-            if not row or row["website"] != c["website"] or row["category"] != c["category"]:
+            if (
+                not row
+                or row["id"] != ids[0]
+                or row["website"] != c["website"]
+                or row["category"] != c["category"]
+                or row["evidence"] != c["website"]
+            ):
                 return False
             observed = [
                 {field: row[field] for field in ("id", "name", "category", "website", "evidence")}

@@ -266,7 +266,7 @@ class AustinPermits:
 
 
 class PublicWebsite:
-    """Bounded actual public homepage retrieval, independently re-read.
+    """Bounded actual public HTTPS document retrieval, independently re-read.
 
     Resolve and pin a global IP, preserve hostname TLS verification, and never
     follow redirects, send credentials, execute scripts, submit forms or load
@@ -277,7 +277,8 @@ class PublicWebsite:
     readback_ttl = 90
     max_response = 500_000
 
-    def __init__(self):
+    def __init__(self, *, allow_documents=False):
+        self.allow_documents = bool(allow_documents)
         self._lock = threading.Lock()
         self._cache = {}
         self._stats = {
@@ -290,19 +291,26 @@ class PublicWebsite:
 
     @staticmethod
     def supports(criteria):
-        from backend.ile_engine.ile.linguistic.document_scope import public_origin, PURPOSE
+        from backend.ile_engine.ile.linguistic.document_scope import canonical_document
 
         try:
             return (
                 set(criteria) == {"website", "category", "quantity", "capability"}
-                and public_origin(criteria["website"]) == criteria["website"]
-                and criteria["category"] == PURPOSE
+                and canonical_document(criteria["website"], criteria["category"])
+                == criteria["website"]
                 and type(criteria["quantity"]) is int
                 and criteria["quantity"] == 1
                 and criteria["capability"] == "researcher"
             )
         except (TypeError, ValueError, KeyError):
             return False
+
+    def allows(self, criteria):
+        from backend.ile_engine.ile.linguistic.document_scope import DOCUMENT
+
+        return self.supports(criteria) and (
+            criteria["category"] != DOCUMENT or self.allow_documents
+        )
 
     @staticmethod
     def addresses(host):
@@ -327,9 +335,10 @@ class PublicWebsite:
     def _download(cls, origin):
         from urllib.parse import urlsplit
         import urllib3
-        from backend.ile_engine.ile.linguistic.document_scope import public_origin
+        from backend.ile_engine.ile.linguistic.document_scope import public_document_url
 
-        host = urlsplit(public_origin(origin)).hostname
+        parsed = urlsplit(public_document_url(origin))
+        host = parsed.hostname
         # Use a literal validated address as the connection target, and the
         # requested hostname for TLS SNI and certificate identity. No DNS
         # lookup of the hostname occurs after the global-address check.
@@ -346,7 +355,7 @@ class PublicWebsite:
             try:
                 response = pool.urlopen(
                     "GET",
-                    "/",
+                    parsed.path,
                     redirect=False,
                     preload_content=False,
                     headers={
@@ -382,10 +391,9 @@ class PublicWebsite:
         raise PaperUnavailable("Public HTTPS homepage unavailable")
 
     @staticmethod
-    def _project(origin, raw):
+    def _project(origin, raw, purpose="website services"):
         from html.parser import HTMLParser
-        from urllib.parse import urlsplit
-        from backend.ile_engine.ile.linguistic.document_scope import PURPOSE
+        from backend.ile_engine.ile.linguistic.document_scope import DOCUMENT, document_id
         from .identity import fingerprint
 
         class Extract(HTMLParser):
@@ -399,12 +407,87 @@ class PublicWebsite:
                 self.blocks = []
                 self.title = []
                 self.in_title = False
+                self.document = purpose == DOCUMENT
+                self.regions = []
+                self.visible = []
+                self.primary = []
+                self.body = 0
+                self.article = 0
+                self.semantic_stack = []
+                self.semantic_main = 0
 
             def handle_starttag(self, tag, attrs):
-                if tag in ("script", "style", "noscript", "template", "form", "pre", "code"):
-                    self.skip += 1
-                if self.skip:
-                    return
+                if self.document:
+                    attrs = dict(attrs)
+                    # No rendering, action, navigation or hidden form content.
+                    suppressed = (
+                        tag
+                        in (
+                            "script",
+                            "style",
+                            "noscript",
+                            "template",
+                            "form",
+                            "nav",
+                            "header",
+                            "footer",
+                            "aside",
+                            "svg",
+                            "iframe",
+                        )
+                        or "hidden" in attrs
+                        or attrs.get("aria-hidden") == "true"
+                        or "display:none" in (attrs.get("style") or "").replace(" ", "").lower()
+                        or "visibility:hidden"
+                        in (attrs.get("style") or "").replace(" ", "").lower()
+                    )
+                    if self.regions or suppressed:
+                        if tag not in (
+                            "area",
+                            "base",
+                            "br",
+                            "col",
+                            "embed",
+                            "hr",
+                            "img",
+                            "input",
+                            "link",
+                            "meta",
+                            "param",
+                            "source",
+                            "track",
+                            "wbr",
+                        ):
+                            self.regions.append(tag)
+                        return
+                    if tag not in (
+                        "area",
+                        "base",
+                        "br",
+                        "col",
+                        "embed",
+                        "hr",
+                        "img",
+                        "input",
+                        "link",
+                        "meta",
+                        "param",
+                        "source",
+                        "track",
+                        "wbr",
+                    ):
+                        semantic = (attrs.get("role") or "").casefold() in ("main", "article")
+                        self.semantic_stack.append((tag, semantic))
+                        self.semantic_main += int(semantic)
+                    if tag == "body":
+                        self.body += 1
+                    if tag == "article":
+                        self.article += 1
+                else:
+                    if tag in ("script", "style", "noscript", "template", "form", "pre", "code"):
+                        self.skip += 1
+                    if self.skip:
+                        return
                 if tag == "title":
                     self.in_title = True
                 if tag == "main":
@@ -413,21 +496,53 @@ class PublicWebsite:
                     if self.section == 0:
                         self.parts = []
                     self.section += 1
-                if self.main and self.section and tag in ("h1", "h2", "h3", "h4", "p", "li"):
+                if (
+                    (
+                        self.document
+                        and (self.body or self.main or self.article or self.semantic_main)
+                    )
+                    or (not self.document and self.main and self.section)
+                ) and tag in ("h1", "h2", "h3", "h4", "p", "li"):
                     self.current = [tag, []]
 
             def handle_endtag(self, tag):
-                if tag in ("script", "style", "noscript", "template", "form", "pre", "code"):
-                    self.skip = max(0, self.skip - 1)
-                    return
-                if self.skip:
-                    return
+                if self.document:
+                    if self.regions:
+                        if tag in self.regions:
+                            index = len(self.regions) - 1 - self.regions[::-1].index(tag)
+                            del self.regions[index:]
+                        return
+                    for index in range(len(self.semantic_stack) - 1, -1, -1):
+                        if self.semantic_stack[index][0] == tag:
+                            self.semantic_main -= sum(
+                                flag for _, flag in self.semantic_stack[index:]
+                            )
+                            del self.semantic_stack[index:]
+                            break
+                    if tag == "body":
+                        self.body = max(0, self.body - 1)
+                    if tag == "article":
+                        self.article = max(0, self.article - 1)
+                else:
+                    if tag in ("script", "style", "noscript", "template", "form", "pre", "code"):
+                        self.skip = max(0, self.skip - 1)
+                        return
+                    if self.skip:
+                        return
                 if tag == "title":
                     self.in_title = False
                 if self.current and tag == self.current[0]:
                     text = " ".join(" ".join(self.current[1]).split())
                     if text and text.isprintable():
                         self.parts.append((tag, text[:480]))
+                        if self.document:
+                            item = (tag, text[:480])
+                            if len(self.visible) < 30:
+                                self.visible.append(item)
+                            if (self.main or self.article or self.semantic_main) and len(
+                                self.primary
+                            ) < 30:
+                                self.primary.append(item)
                     self.current = None
                 if tag == "section" and self.section:
                     self.section -= 1
@@ -437,7 +552,7 @@ class PublicWebsite:
                     self.main = max(0, self.main - 1)
 
             def handle_data(self, text):
-                if self.skip:
+                if self.skip or self.regions:
                     return
                 if self.in_title:
                     self.title.append(text)
@@ -458,6 +573,11 @@ class PublicWebsite:
                 lead,
             ):
                 groups.append([{"kind": tag, "text": text} for tag, text in block[:15]])
+        if purpose == DOCUMENT:
+            selected = parser.primary or parser.visible
+            if not title or not any(tag in ("p", "li") for tag, _ in selected):
+                raise PaperUnavailable("No substantive public document text established")
+            groups = [[{"kind": tag, "text": text} for tag, text in selected]]
         if not title or not groups:
             raise PaperUnavailable("No service-related homepage section could be established")
         sections = groups[:2]
@@ -469,25 +589,31 @@ class PublicWebsite:
             "assertion": "Extracted service-related public page text; website self-description, "
             "not independent validation of the provider's business claims",
         }
+        if purpose == DOCUMENT:
+            assertion["assertion"] = (
+                "Selected public HTML heading and paragraph text; not an exhaustive summary "
+                "or independent validation of the page's claims"
+            )
+            assertion["selection"] = "main/article" if parser.primary else "body"
         assertion["content_digest"] = fingerprint(assertion)
         return {
-            "id": "website:" + urlsplit(origin).hostname,
+            "id": document_id(origin, purpose),
             "name": title,
-            "category": PURPOSE,
+            "category": purpose,
             "website": origin,
             "evidence": origin,
             "source_assertion": assertion,
         }
 
-    def _read(self, origin, *, discovery):
-        from backend.ile_engine.ile.linguistic.document_scope import public_origin
+    def _read(self, origin, *, discovery, purpose="website services"):
+        from backend.ile_engine.ile.linguistic.document_scope import canonical_document
 
         with self._lock:
             self._stats["discovery_requests" if discovery else "readback_requests"] += 1
         try:
-            origin = public_origin(origin)
+            origin = canonical_document(origin, purpose)
             data = self._download(origin)
-            row = self._project(origin, data)
+            row = self._project(origin, data, purpose)
             observed = datetime.now(timezone.utc).isoformat()
             with self._lock:
                 self._status = {
@@ -508,9 +634,9 @@ class PublicWebsite:
             raise PaperUnavailable("Public website source unavailable or unsupported") from None
 
     def discover(self, tenant, criteria, limit):
-        if not self.supports(criteria) or type(limit) is not int or limit < 1:
+        if not self.allows(criteria) or type(limit) is not int or limit < 1:
             raise PaperUnavailable("Unresolved public website scope")
-        row = self._read(criteria["website"], discovery=True)
+        row = self._read(criteria["website"], discovery=True, purpose=criteria["category"])
         with self._lock:
             self._cache.pop((tenant, row["id"]), None)
         return [row]
@@ -518,13 +644,26 @@ class PublicWebsite:
     def record(self, tenant, rid):
         if not isinstance(rid, str) or not rid.startswith("website:"):
             return None
+        from backend.ile_engine.ile.linguistic.document_scope import DOCUMENT, PURPOSE, document_id
+
+        if rid.startswith("website:document:"):
+            if not self.allow_documents:
+                return None
+            origin, purpose = rid.removeprefix("website:document:"), DOCUMENT
+        else:
+            origin, purpose = "https://" + rid.removeprefix("website:") + "/", PURPOSE
+        try:
+            if document_id(origin, purpose) != rid:
+                return None
+        except ValueError:
+            return None
         key = tenant, rid
         with self._lock:
             cached = self._cache.get(key)
             if cached and cached[0] > time.monotonic():
                 self._stats["cache_hits"] += 1
                 return deepcopy(cached[1])
-        row = self._read("https://" + rid.removeprefix("website:") + "/", discovery=False)
+        row = self._read(origin, discovery=False, purpose=purpose)
         if row["id"] != rid:
             raise PaperUnavailable("Document identity mismatch")
         with self._lock:
@@ -536,7 +675,7 @@ class PublicWebsite:
 
     def status(self):
         with self._lock:
-            return {**self._status, **self._stats}
+            return {**self._status, **self._stats, "documents_enabled": self.allow_documents}
 
     def close(self):
         pass
