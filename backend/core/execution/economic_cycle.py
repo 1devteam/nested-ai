@@ -915,7 +915,7 @@ class EconomicCycle:
         self.reader = app.provider
         self.commercial = CommercialApplication(app)
 
-    async def _observed(self, t, contract, *, state=None, known=None):
+    async def _observed(self, t, contract, *, state=None):
         evidence = await self.app.observer._read(
             commercial_evidence,
             self.repo.tenant_snapshot(t) if state is None else state,
@@ -925,22 +925,18 @@ class EconomicCycle:
         )
         if evidence is None:
             return None
-        if known is None:
-            current = await self.app.observer.runtime(t).current()
-            known = {
-                x.identity: x
-                for x in current.ledger.observations
-                if x.identity not in current.ledger.withdrawn
-            }
-        if not all(known.get(x.identity) == x for x in commercial_frame(t, evidence)):
+        from backend.ile_engine.memory_index import Scope
+        frame=commercial_frame(t,evidence)
+        current=await self.app.observer.runtime(t).read(Scope(identities=tuple(x.identity for x in frame)))
+        known={x.identity:x for x in current.ledger.active()}
+        if not all(known.get(x.identity) == x for x in frame):
             return None
         return outcome_binding(t, evidence)
 
     async def reconcile_existing(self):
-        """One scoped scan of every independently incurred member; one ILE read."""
+        """One scoped scan of each independently incurred member; exact historic evidence reads."""
         for t in self.app.tenants:
             state = self.repo.tenant_snapshot(t)
-            known = None
             seen = set()
             for r in state["occurrences"].values():
                 if "economic" not in r:
@@ -975,15 +971,8 @@ class EconomicCycle:
                                 if v["contract"] == contract and v["tenant"] == t
                             }
                             if booked == {x["provider_id"]: x for x in inventory}:
-                                if known is None:
-                                    current = await self.app.observer.runtime(t).current()
-                                    known = {
-                                        x.identity: x
-                                        for x in current.ledger.observations
-                                        if x.identity not in current.ledger.withdrawn
-                                    }
                                 if await self._observed(
-                                    t, contract, state=self.repo.tenant_snapshot(t), known=known
+                                    t, contract, state=self.repo.tenant_snapshot(t)
                                 ):
                                     continue
                             for event in inventory:
@@ -1001,20 +990,28 @@ class EconomicCycle:
                             ):
                                 await self.commercial.reconcile(user, contract)
                             continue
-                        if state["commands"][key][
-                            "state"
-                        ] != "succeeded" or not await self.app.observer._read(
-                            self.reader.acceptance, t, contract
-                        ):
+                        if state["commands"][key]["state"]!="succeeded":
                             continue
-                        if known is None:
-                            current = await self.app.observer.runtime(t).current()
-                            known = {
-                                x.identity: x
-                                for x in current.ledger.observations
-                                if x.identity not in current.ledger.withdrawn
-                            }
-                        if await self._observed(t, contract, state=state, known=known):
+                        acceptance=await self.app.observer._read(self.reader.acceptance,t,contract)
+                        if not acceptance:
+                            continue
+                        # Idle maintenance of an already fully reconciled v1 settlement.
+                        # Poll current mutable business records independently. No
+                        # cached result may be used for a new allocation/effect.
+                        if (getattr(self.reader,"profile",None)=="configured-paper"
+                            and len(inventory)==1 and inventory[0].get("version")!=2):
+                            from backend.core.execution.identity import identity
+                            latest=self.repo.tenant_snapshot(t)
+                            decision=latest["acceptances"].get(identity(t,contract))
+                            paid=latest["payment_receipts"].get(identity(t,inventory[0]["provider_id"]))
+                            terms=latest["commands"].get(key,{}).get("intent",{}).get("metadata",{}).get("commercial_offer")
+                            if (decision and paid==inventory[0] and terms
+                                and {k:v for k,v in decision.items() if k!="digest"}==acceptance
+                                and await self.app.observer._read(self.reader.opportunity,t,contract)==terms
+                                and await self.app.observer._read(self.reader.payment,t,paid["provider_id"])==paid
+                                and await self.app.observer.completed_settlement_history(t,contract,latest,require_active=True)):
+                                continue
+                        if await self._observed(t, contract, state=state):
                             continue
                         payment = self.reader.payment_for_contract(t, contract)
                         await self.commercial.reconcile(
@@ -1034,8 +1031,10 @@ class EconomicCycle:
         """The enterprise itself notices a capability gap in a viable demand."""
         t, p = self.app.scope(user)
         strategy = policy.get("strategy", {})
-        if "auto_trial_priority" not in strategy or await self.app.observer.supports(
-            t, "reviewer", "artifact:review"
+        if (
+            "auto_trial_priority" not in strategy
+            or (await self.app.observer.qualification(t, "reviewer", "artifact:review"))["mode"]
+            != "unqualified"
         ):
             return {}
         used = {

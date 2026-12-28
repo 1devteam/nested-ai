@@ -109,7 +109,7 @@ class Services:
     def dump(self, name, output):
         with Path(output).open("wb") as f:
             subprocess.run([str(self.pgbin/"pg_dump"),"--dbname",self.postgres(name),"--data-only",
-                "--table=execution_records","--table=execution_delivery_acks","--table=ile_observation_records","--table=ile_observation_withdrawals","--table=governance_assets","--table=governance_lineage_events","--table=governance_audit_events","--table=governance_approvals","--table=governance_policies","--table=event_store","--table=missions","--table=scheduled_jobs","--table=tenants","--table=leads","--table=opportunities","--table=deals"],
+                "--table=execution_records","--table=execution_delivery_acks","--table=ile_observation_records","--table=ile_observation_index","--table=ile_observation_withdrawals","--table=governance_assets","--table=governance_lineage_events","--table=governance_audit_events","--table=governance_approvals","--table=governance_policies","--table=event_store","--table=missions","--table=scheduled_jobs","--table=tenants","--table=leads","--table=opportunities","--table=deals"],
                 env=self.env,stdout=f,check=True)
 
     def preserve_logs(self, destination, prune=False):

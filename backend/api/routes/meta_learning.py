@@ -298,3 +298,93 @@ async def capability_qualification(
 ):
     rt = require_runtime()
     return await rt.observer.qualification(user["tenant_id"], capability, category)
+
+
+@router.get("/relationship")
+async def relationship_evidence(
+    subject: str = Query(min_length=1, max_length=256),
+    path: list[str] = Query(min_length=1, max_length=16),
+    object_: str = Query(alias="object", min_length=1, max_length=256),
+    user=Depends(get_current_user),
+):
+    """Read one relation from the existing tenant-scoped ILE proof owner.
+
+    Evidence is historical support, not access authority or a capability grant.
+    """
+    from backend.ile_engine.ile import Relation
+
+    if any(not p or len(p) > 256 for p in path):
+        raise HTTPException(422, "Invalid relationship path")
+    rt = require_runtime()
+    relation = Relation(subject, tuple(path), object_)
+    current = await rt.observer.runtime(user["tenant_id"]).current(focus=relation)
+    found = current.induction.find(relation)
+    complete = not current.induction.truncated
+    result = {
+        "subject": subject,
+        "path": path,
+        "object": object_,
+        "status": ("indeterminate" if not complete else "supported" if found else "unsupported"),
+        "dependencies": list(found.dependencies) if found and complete else [],
+        "depth": found.depth if found and complete else None,
+        "successful_utilization_groups": (
+            list(found.support.successful_utilization_groups) if found and complete else []
+        ),
+        "premise_utilizations": [
+            o.identity
+            for o in current.ledger.active()
+            if found and complete and o.kind == "utilization" and o.identity in found.dependencies
+        ],
+        "evidence_groups": (list(found.support.evidence_groups) if found and complete else []),
+        "work_used": current.induction.work_used,
+        "working_observations": current.working_observations,
+        "retained_observations": current.retained_observations,
+        "decoded_records": current.decoded_records,
+        "stored_records": current.stored_records,
+    }
+    return result
+
+
+@router.get("/source-frame")
+async def source_relationship_frame(
+    identity: str = Query(min_length=1, max_length=256),
+    user=Depends(get_current_user),
+):
+    """Return only the authenticated tenant's stored, verified source frame."""
+    from backend.ile_engine.ile.frames import MARKER, frame_read
+
+    from backend.ile_engine.memory_index import Scope
+    current = await require_runtime().observer.runtime(user["tenant_id"]).read(Scope(identities=(identity,)))
+    anchor = next(
+        (r for r in current.ledger.observations if r.identity == identity and r.relationship == MARKER),
+        None,
+    )
+    if anchor is None:
+        raise HTTPException(404, "Source relationship frame not found")
+    return {**frame_read(anchor), "withdrawn": identity in current.ledger.withdrawn}
+
+
+@router.get("/source-lookup")
+async def source_relationship_lookup(
+    role: list[str] = Query(min_length=1,max_length=8),
+    value: list[str] = Query(min_length=1,max_length=8),
+    user=Depends(get_current_user),
+):
+    """Recall source records by exact role/value, without knowing an evidence ID."""
+    from backend.ile_engine.ile.frames import MARKER,frame_read
+    from backend.ile_engine.memory_index import Scope,MemoryPressure
+    if len(role)!=len(value) or any(not k or len(k)>48 or not v or len(v)>1024 for k,v in zip(role,value)):
+        raise HTTPException(422,"Invalid source role lookup")
+    pairs=tuple(zip(role,value))
+    try:
+        projection=await require_runtime().observer.runtime(user["tenant_id"]).read(Scope(role_pairs=pairs))
+    except MemoryPressure:
+        raise HTTPException(503,"Source lookup exceeds working capacity; narrow the requested facts")
+    results=[]
+    for anchor in projection.ledger.observations:
+        if anchor.relationship!=MARKER:continue
+        fact=frame_read(anchor)
+        if all(fact["role_values"].get(k)==v for k,v in pairs):
+            results.append({**fact,"withdrawn":anchor.identity in projection.ledger.withdrawn})
+    return {"records":results,"decoded_records":projection.decoded_records,
+            "stored_records":projection.stored_records}

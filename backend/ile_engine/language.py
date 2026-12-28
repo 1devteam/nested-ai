@@ -262,9 +262,10 @@ async def prepare_work_language(
         from backend.database.session import AsyncSessionLocal
 
         runtime = AsyncILELearningRuntime(SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id))
-        committed = await runtime.observe(
-            language.observation_frame(consumer, operation_id, related_operations)
-        )
+        from backend.ile_engine.memory_index import Scope
+        observations=language.observation_frame(consumer,operation_id,related_operations)
+        scope=Scope(events=(observations[0].event,),subjects=tuple(language.gap_hashes))
+        committed = await runtime.observe(observations,scope=scope)
         if language.generation_binding and language.gap_hashes and language.directive is None:
             from backend.ile_engine.acquisition import assess_observed_gap
 

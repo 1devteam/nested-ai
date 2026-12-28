@@ -68,9 +68,11 @@ async def propose_from_work(
     if not isinstance(operation_id, str) or not operation_id:
         raise Rejected("operation identity required")
     parent = await asyncio.to_thread(installation_for(tenant_id).current)
-    ledger = await SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id).snapshot()
-    active = {row.identity: row for row in ledger.active()}
+    from backend.ile_engine.memory_index import Scope
     subject = sha256(source.encode()).hexdigest()
+    ledger = (await SQLAlchemyObservationStore(AsyncSessionLocal, tenant_id).select_evidence(
+        scopes=(Scope(context=(operation_id,)),))).ledger
+    active = {row.identity: row for row in ledger.active()}
     matching = []
     for row in active.values():
         if (
@@ -193,11 +195,12 @@ async def assess_observed_gap(tenant_id, operation_id, source, language, runtime
         dependencies=(matches[-1].identity,),
     )
     try:
-        await runtime.observe((row,))
+        from backend.ile_engine.memory_index import Scope
+        await runtime.observe((row,),scope=Scope(identities=(row.identity,*row.dependencies)))
     except ValueError:
         # A concurrent identical proposal may already have committed; only
         # return one with active provenance and the exact same result.
-        latest = await runtime.current()
+        latest = await runtime.read(Scope(identities=(ev,)))
         prior = next((o for o in latest.ledger.active() if o.identity == ev), None)
         if prior is None or prior.outcome != row.outcome:
             return None

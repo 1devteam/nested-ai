@@ -113,30 +113,50 @@ class PostgresRepository(Repository):
 
     def verify_qualification(self, tenant, binding):
         from backend.ile_engine.sql_store import locked_evidence, committed_evidence
-        from backend.observation.verified_outcome import VerifiedOutcomeObserver
+        from backend.observation.verified_outcome import (
+            VerifiedOutcomeObserver,
+            requirement_matches,
+        )
 
+        keys = {"mode", "capability", "category", "dependencies"}
         if (
             not isinstance(binding, dict)
-            or set(binding) != {"mode", "capability", "category", "dependencies"}
+            or set(binding) not in (keys, keys | {"required_proof"})
             or not isinstance(binding["capability"], str)
             or not isinstance(binding["category"], str)
             or not isinstance(binding["dependencies"], list)
+            or not all(isinstance(x, str) for x in binding["dependencies"])
         ):
             return False
         if binding["mode"] == "trial":
-            return not binding["dependencies"]
+            return not binding["dependencies"] and "required_proof" not in binding
         if binding["mode"] != "qualified" or not binding["dependencies"]:
             return False
+        requirement = None
+        if "required_proof" in binding:
+            proof = binding["required_proof"]
+            if not isinstance(proof, dict) or not {"path", "category"} <= set(proof):
+                return False
+            requirement = {k: proof[k] for k in ("path", "category")}
+            if not requirement_matches(binding, {"required_proof": requirement}):
+                return False
 
+        focuses=(VerifiedOutcomeObserver.qualification_relation(binding["capability"],binding["category"]),)
+        if requirement is not None:
+            focuses+=(VerifiedOutcomeObserver.proof_relation(binding["capability"],requirement),)
         def verify(conn, locked=True):
-            ledger = locked_evidence(conn, tenant) if locked else committed_evidence(conn, tenant)
+            ledger = locked_evidence(conn, tenant, focuses=focuses) if locked else committed_evidence(conn, tenant, focuses=focuses)
             if ledger is None:
                 return False
             live = VerifiedOutcomeObserver.qualification_from(
-                ledger, binding["capability"], binding["category"]
+                ledger, binding["capability"], binding["category"], required_proof=requirement
             )
-            return live["mode"] == "qualified" and set(binding["dependencies"]) <= set(
+            if live["mode"] != "qualified" or not set(binding["dependencies"]) <= set(
                 live["dependencies"]
+            ):
+                return False
+            return requirement is None or set(binding["required_proof"]["dependencies"]) <= set(
+                live["required_proof"]["dependencies"]
             )
 
         conn = self._active_connection.get()
@@ -154,7 +174,7 @@ class PostgresRepository(Repository):
         conn = self._active_connection.get()
         if conn is None:
             return False
-        ledger = locked_evidence(conn, tenant)
+        ledger = locked_evidence(conn, tenant, focuses=(VerifiedOutcomeObserver.qualification_relation(capability,category),))
         return bool(
             ledger is not None
             and VerifiedOutcomeObserver.qualification_from(ledger, capability, category)["mode"]

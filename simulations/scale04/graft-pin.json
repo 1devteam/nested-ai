@@ -1,0 +1,102 @@
+{
+  "repository": "1devteam/graft_plus",
+  "revision": "bb4c7c805109ba43e623ef88680e307d5f6498fb",
+  "files": [
+    {
+      "path": "src/graft_plus/__init__.py",
+      "git_blob": "56bc75e22873fc2bb9bd542e357774dff2736fb2"
+    },
+    {
+      "path": "src/graft_plus/__main__.py",
+      "git_blob": "e20320981ff389ab6eaee10b6188e084b579248c"
+    },
+    {
+      "path": "src/graft_plus/adapters.py",
+      "git_blob": "2e5ccf5bf47163bb0e1b1a3137bfd75c87aac096"
+    },
+    {
+      "path": "src/graft_plus/architecture.py",
+      "git_blob": "f72d72e82254d6903b1c6dfc8b26b85f5851ef81"
+    },
+    {
+      "path": "src/graft_plus/ascii_ir.py",
+      "git_blob": "4fb093e7c6461ea105facf51a845d9edea81e4e2"
+    },
+    {
+      "path": "src/graft_plus/boundaries.py",
+      "git_blob": "f309daef5f84483b63d0956f2be8f481b6be134c"
+    },
+    {
+      "path": "src/graft_plus/change_set.py",
+      "git_blob": "f0b3ed6e66b178fc76d81875a70a104f9fd62ca9"
+    },
+    {
+      "path": "src/graft_plus/cli.py",
+      "git_blob": "58522170b3a05e77ce63bd820a3d46e8f229a363"
+    },
+    {
+      "path": "src/graft_plus/completeness.py",
+      "git_blob": "0dcd9da3497a8518d1a33d8a488372f2ea3d5b7a"
+    },
+    {
+      "path": "src/graft_plus/configuration.py",
+      "git_blob": "2be1c8d6805d381c972c88943d477e3ca1b270ed"
+    },
+    {
+      "path": "src/graft_plus/contracts.py",
+      "git_blob": "1f62e87e9cb863c18720a801ad21b2c1e7640375"
+    },
+    {
+      "path": "src/graft_plus/coverage.py",
+      "git_blob": "e14745e0c96a2dee930884b35a3ad11295c8b872"
+    },
+    {
+      "path": "src/graft_plus/evidence.py",
+      "git_blob": "23755ae3731fdbbf531799b5eebc7590ed8b3c23"
+    },
+    {
+      "path": "src/graft_plus/fetch.py",
+      "git_blob": "6922e23739df1ca1b48a1ac98fb4cb462e9e609f"
+    },
+    {
+      "path": "src/graft_plus/functions.py",
+      "git_blob": "f7c362ed2d180013a35e324a2529ed52579339e7"
+    },
+    {
+      "path": "src/graft_plus/graph.py",
+      "git_blob": "f10386438b51ddbf09efadb00afb97b361fd5a50"
+    },
+    {
+      "path": "src/graft_plus/graph_types.py",
+      "git_blob": "0da959fbfcd3c0cc2d4d9b0ab59f19a68356bcb8"
+    },
+    {
+      "path": "src/graft_plus/inventory.py",
+      "git_blob": "9c1602bf7f8566900bc1755ed3c4edf15e36d920"
+    },
+    {
+      "path": "src/graft_plus/languages.py",
+      "git_blob": "a98a3f1f631d8b1fbc4ee6b860aba40a32186de9"
+    },
+    {
+      "path": "src/graft_plus/residuals.py",
+      "git_blob": "2c2330d6de59594012f5ef19db5bc938f0d161df"
+    },
+    {
+      "path": "src/graft_plus/runtime.py",
+      "git_blob": "9b9f97116f420b37c1fbf41e2acf8abd67d1866d"
+    },
+    {
+      "path": "src/graft_plus/runtime_declarations.py",
+      "git_blob": "7ff8a4bcd14362aed6867eba4fd9cbb0571f9b69"
+    },
+    {
+      "path": "src/graft_plus/semantic.py",
+      "git_blob": "42ee3c46b5171fe24e10922ae5d12d0d5f9bc65d"
+    },
+    {
+      "path": "src/graft_plus/service.py",
+      "git_blob": "5036b2aee39768eda9ffa863562abff59d1285a2"
+    }
+  ]
+}

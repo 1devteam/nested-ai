@@ -170,7 +170,7 @@ class Allocation:
                 source = self.repo.proof_reader.opportunity(tenant, o.identity)
             if isinstance(o, InternalOpportunity):
                 valid = (
-                    source == asdict(o)
+                    source == opportunity_terms(o)
                     and o.tenant == tenant
                     and o.collectible_cents == 0
                     and positive_int(o.liability_cents)
@@ -222,7 +222,7 @@ class Allocation:
                 alternatives.append(alt)
                 continue
             valid = (
-                source == asdict(o)
+                source == opportunity_terms(o)
                 and o.tenant == tenant
                 and positive_int(o.collectible_cents)
                 and positive_int(o.liability_cents)
@@ -230,18 +230,30 @@ class Allocation:
                 and o.liability_cents <= available
                 and o.collectible_cents > o.liability_cents
             )
-            learned = valid and await self.observer.supports(tenant, o.capability, o.category)
+            requirement = o.required_proof if isinstance(o, ReportOffer) else None
+            q = None
+            if valid and (bind_qualification or requirement is not None):
+                if requirement is None:
+                    q = await self.observer.qualification(tenant, o.capability, o.category)
+                else:
+                    q = await self.observer.qualification(
+                        tenant, o.capability, o.category, required_proof=requirement
+                    )
+            learned = valid and (
+                q["mode"] == "qualified"
+                if q is not None
+                else await self.observer.supports(tenant, o.capability, o.category)
+            )
             alternative = {
                 "id": o.identity,
                 "net": o.collectible_cents - o.liability_cents,
                 "eligible": bool(learned),
                 "reason": "verified_capability" if learned else "unsupported_or_infeasible",
             }
-            if bind_qualification and valid:
-                q = await self.observer.qualification(tenant, o.capability, o.category)
+            if q is not None:
                 alternative["qualification"] = q
-                learned = q["mode"] == "qualified"
-                alternative["eligible"] = learned
+                if requirement is not None and not learned:
+                    alternative["reason"] = "required_proof_" + q["mode"]
             if isinstance(o, ReportOffer) and valid:
                 from .experience import cohort_experience
 
@@ -306,6 +318,29 @@ class ReportOffer(Opportunity):
     workforce_id: str
     goal_digest: str
     currency: str
+    required_proof: dict | None = None
+    service_classification: str | None = None
+
+    def __post_init__(self):
+        from backend.observation.verified_outcome import valid_required_proof
+
+        if self.required_proof is not None and not valid_required_proof(self.required_proof):
+            raise ValueError("Invalid independent proof requirement")
+        if self.service_classification is not None:
+            from backend.observation.verified_outcome import valid_service_classification
+
+            if not valid_service_classification(self.service_classification):
+                raise ValueError("Invalid independent service classification")
+
+
+def opportunity_terms(opportunity):
+    """Preserve legacy source bytes when no additional proof is required."""
+    terms = asdict(opportunity)
+    if isinstance(opportunity, ReportOffer):
+        for optional in ("required_proof", "service_classification"):
+            if terms[optional] is None:
+                terms.pop(optional)
+    return terms
 
 
 @dataclass(frozen=True)

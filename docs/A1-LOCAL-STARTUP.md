@@ -238,3 +238,49 @@ or customer communication is asserted. Actual application health exposes
 whether document research is configured and the observed discovery/read-back
 counts. The direct network transport still requires reachable DNS and verified
 TLS on the operator machine.
+
+## R38 release: upgrade an existing native installation in place
+
+R38 carries the reconstructed memory, scoped proof, evidence-readback and native
+business workflow from the selected simulations. The actual public-data
+configuration remains read-only and model-disabled; paper commercial operation
+is a separate isolated configuration, not a live customer or payment adapter.
+
+Stop the running launcher cleanly with Ctrl-C. Make sure this is the original
+checkout containing your private `.a1-local-native/state.json` (do not print it).
+Update the code to the approved release, leaving that directory intact. Do not
+run git clean, remove the database or initialize a new profile. Then use:
+
+```bash
+cd ~/projects/nested-a1
+git status --short
+.venv/bin/python -m pip install -r requirements-a1-lock.txt
+(cd frontend && npm ci)
+.venv/bin/python -m scripts.start_a1_local --native-services --upgrade-existing
+```
+
+The explicit upgrade takes an owner-only stopped-state backup beside the checkout
+before starting PostgreSQL or NATS, including PostgreSQL, JetStream, paper
+receipts, private credentials, and login state. Keep that backup private; do not
+upload or commit it. It requires sufficient free disk space. The launcher uses
+the existing database owner for the migration and grants the restricted runtime
+role only its required indexed-memory access; the schema change backfills a
+read index of the original immutable observation rows. Existing observations,
+withdrawals, login and receipts are not replaced. A failure stops startup and
+retains the backup; do not remove or reinitialize the original state. Ordinary
+startup after upgrade is `--native-services` alone.
+
+For rollback, first stop the launcher and preserve the entire current state
+directory under a different name. Restore the complete stopped-state backup
+to the original private directory and check out the matching previous commit.
+Do not downgrade or delete a live database. This flag is intentionally native
+only: Docker installations require an operator-controlled stopped backup of
+their database and broker volumes, private state and explicit owner migration
+before starting the upgraded application.
+
+Verify API health returns HTTP 200, canonical paper mode and disabled model,
+then sign in with your existing local login. Read a previous completed mission;
+run a new research objective, e.g. "Find 2 plumbing companies in Austin. Do not
+contact anyone." Confirm actual source references and no real-income claim.
+The release does not authorize contacting prospects, accepting live payments,
+or exposing the native services publicly.

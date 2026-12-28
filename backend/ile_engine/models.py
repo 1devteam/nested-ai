@@ -62,3 +62,19 @@ class ILEObservationWithdrawal(Base):
     tenant_id = Column(String(50), nullable=False)
     identity = Column(String(256), nullable=False)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
+
+
+class ILEObservationIndex(Base):
+    """Rebuildable structural index, no fact or authority of its own."""
+
+    __tablename__ = "ile_observation_index"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "identity"],
+            ["ile_observation_records.tenant_id", "ile_observation_records.identity"],
+            name="fk_ile_index_observation", ondelete="RESTRICT",
+        ),
+    )
+    tenant_id = Column(String(50), primary_key=True)
+    identity = Column(String(256), primary_key=True)
+    structure = Column(JSON, nullable=False)

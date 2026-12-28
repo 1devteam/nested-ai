@@ -965,7 +965,9 @@ class Application:
                     )
                 )
             for k in keys:
-                row = self.repo.tenant_snapshot(t)["commands"][k]
+                row = snapshot["commands"][k]
+                if row["state"] not in ("succeeded","failed"):
+                    row = self.repo.tenant_snapshot(t)["commands"][k]
                 if "parent" in row["intent"] and (
                     mode != "scan" or row["state"] not in ("succeeded", "failed")
                 ):
@@ -982,7 +984,7 @@ class Application:
                     # it cannot create payment, rerun work, or decide customer acceptance.
                     contract = row["intent"]["commercial"]["contract"]
                     try:
-                        await self.observer.observe_commercial(t, contract)
+                        await self.observer.catch_up_commercial(t,contract,state=snapshot)
                     except Exception as exc:
                         self.trace.append(
                             {
@@ -996,7 +998,7 @@ class Application:
                 ):
                     # Replay-safe observer catch-up after a lost terminal acknowledgement.
                     try:
-                        await self.observer.observe(t, k)
+                        await self.observer.catch_up(t,k,state=snapshot)
                     except Exception as exc:
                         self.trace.append({"command": k, "observation_pending": type(exc).__name__})
         return results
@@ -1112,8 +1114,12 @@ class Application:
             meta["internal_offer"] = internal
             if internal_source:
                 meta["derived_trial"] = internal_source
+        from backend.observation.verified_outcome import requirement_matches
+
+        term = commercial or internal
+        if not requirement_matches(qualification, term):
+            raise HTTPException(409, "Required evidence proof changed or missing")
         if qualification is not None:
-            term = commercial or internal
             if (
                 not term
                 or qualification.get("capability") != term["capability"]

@@ -32,8 +32,9 @@ the same ILE source commit, under `tgse/`:
   unavailable spelling support and never changes the semantic mechanisms.
   The packaged Docker runtime installs the required Hunspell ABI.
 
-The native symbolic induction implementation remains unchanged. The reciprocal
-language package is additive; it does not replace induction, governance, or execution.
+At the original integration checkpoint, the native symbolic induction implementation
+was retained. The reciprocal language package is additive; it does not replace
+induction, governance, or execution. See the R12 embedded-core divergence below.
 The seed remains pinned by default. P05-G connects the original resource evolution owner, described below.
 
 ## P05-G acquisition and evolution source realization
@@ -64,3 +65,25 @@ objective and relation/structural probe locals. These typing-only adaptations
 preserve the original computation and replay corpus. The integrated package
 reports no mypy diagnostics under the existing repo-wide analysis; legacy host
 modules still report errors and CI remains truthful.
+
+
+## R12 embedded-core divergence (simulation candidate)
+
+The original upstream pin remains the historical source of this package, not a
+claim that the current embedded induction bytes are identical. R12 extends the
+same native induction and runtime owners: successful utilization requires
+nonempty dependencies that remain in the current parent's support lineage, and
+recursive composition includes the utilization observation identities in the
+derived proof. Historical unbound utilization observations cannot reinforce.
+Focused queries compose only the directed proof corridor between the requested
+endpoints; global rule examples, explicit contradictions, and support indexing
+remain in scope. A relevant inference cutoff is indeterminate, not disproven.
+The ordinary whole-ledger induction operation remains for observation returns
+and diagnostics; storage and reasoning limits are distinct.
+
+Nested's existing verified outcome observer produces a native utilization event
+on the independently verified settled and accepted commercial-report lane when
+the canonical command has a bound qualified reviewer premise. This is historical
+evidence, not authorization or a prediction of profit. The existing authenticated
+meta-learning route exposes a focused relation proof to the tenant. Upstream ILE
+has not been modified by this simulation. No new persistence or policy owner.

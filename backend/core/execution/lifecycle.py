@@ -252,8 +252,12 @@ class Admission:
                 db, self.repo.proof_reader, tenant, principal, intent, repo=self.repo
             ) or not acquisition_budget(db, tenant, principal, intent):
                 return None
+        term = meta.get("internal_offer") or meta.get("commercial_offer")
+        from backend.observation.verified_outcome import requirement_matches
+
+        if not requirement_matches(q, term):
+            return None
         if q:
-            term = meta.get("internal_offer") or meta.get("commercial_offer")
             if (
                 not term
                 or q.get("capability") != term.get("capability")

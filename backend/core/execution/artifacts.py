@@ -12,6 +12,8 @@ FIELDS = ("id", "name", "category", "city", "evidence")
 
 
 def proof_binding(db, key, reader, tenant, principal, *, depth=0):
+    from backend.core.execution.readback import readback
+    reader = readback(reader)
     if depth > 8:
         return None
     row = db["commands"].get(key)
@@ -62,6 +64,8 @@ def proof_binding(db, key, reader, tenant, principal, *, depth=0):
 
 
 def load_inputs(db, intent, reader, tenant, principal, *, depth=0):
+    from backend.core.execution.readback import readback
+    reader = readback(reader)
     parent = intent.get("parent")
     payload = intent["effects"]["work"]
     links = payload.get("predecessors", {})
@@ -206,6 +210,8 @@ def expected(payload, items, reader, tenant):
 
 def reviewed_report(db, parent, reader, tenant, principal):
     """One readback for the completed report and its entire canonical family."""
+    from backend.core.execution.readback import readback
+    reader = readback(reader)
     row = db["commands"].get(parent)
     plan = db.get("plans", {}).get(parent)
     if (
