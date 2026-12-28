@@ -20,9 +20,17 @@ def service_signature(state, parent):
     )
 
 
+def service_scope_category(signature):
+    """One semantic scope identity, independent of wording/command identity."""
+    return "service:" + fingerprint(sorted(tuple(x) for x in signature))
+
+
 def acquisition_cost(db, reader, t, p, contract):
     # An independently accepted negotiated offer is tied to its originating
     # canonical proposal and submission. Attribute those actual costs exactly.
+    from backend.core.execution.readback import readback
+
+    reader = readback(reader)
     if not contract.startswith("offer:"):
         return 0
     found = []
@@ -56,6 +64,9 @@ def acquisition_cost(db, reader, t, p, contract):
 
 
 def commercial_evidence(db, reader, tenant, contract):
+    from backend.core.execution.readback import readback
+
+    reader = readback(reader)
     decision = db["acceptances"].get(identity(tenant, contract))
     if not decision:
         return None
@@ -172,6 +183,7 @@ def commercial_evidence(db, reader, tenant, contract):
             "terms": terms,
             "decision": decision,
             "payment": final,
+            "review_binding": report[0],
             "payment_events": summary["event_ids"],
             "status": "settled",
             "cost_cents": actual_cost,
@@ -214,6 +226,7 @@ def commercial_evidence(db, reader, tenant, contract):
         "terms": terms,
         "decision": decision,
         "payment": payment,
+        "review_binding": report[0],
         "status": "settled",
         "cost_cents": actual_cost,
         "received_cents": payment["amount_cents"],
@@ -231,7 +244,6 @@ async def cohort_experience(
     samples = []
     unresolved = []
     pending = []
-    known = None
     semantic = tuple(sorted(tuple(x) for x in semantic_scope)) if semantic_scope else None
     for key, row in state["commands"].items():
         terms = row["intent"].get("metadata", {}).get("commercial_offer")
@@ -272,14 +284,13 @@ async def cohort_experience(
         if evidence is None:
             unresolved.append(contract)
             continue
-        if known is None:
-            current = await observer.runtime(tenant).current()
-            known = {
-                x.identity: x
-                for x in current.ledger.observations
-                if x.identity not in current.ledger.withdrawn
-            }
+        from backend.ile_engine.memory_index import Scope
+
         frame = commercial_frame(tenant, evidence)
+        current = await observer.runtime(tenant).read(
+            Scope(identities=tuple(x.identity for x in frame))
+        )
+        known = {x.identity: x for x in current.ledger.active()}
         if not all(known.get(x.identity) == x for x in frame):
             unresolved.append(contract)
             continue

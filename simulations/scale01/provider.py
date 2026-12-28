@@ -197,13 +197,13 @@ class FixtureProvider:
         return json.loads(row[0]) if row else None
 
     def offers(self, offers):
-        from dataclasses import asdict
+        from backend.economy.treasury.allocation import opportunity_terms
 
         with closing(self.connect()) as c:
             for offer in offers:
                 c.execute(
                     "INSERT INTO opportunities VALUES(?,?,?)",
-                    (offer.tenant, offer.identity, canonical(asdict(offer))),
+                    (offer.tenant, offer.identity, canonical(opportunity_terms(offer))),
                 )
             c.commit()
 
@@ -280,8 +280,7 @@ class FixtureProvider:
             c.commit()
 
     def submit_fixture_offer(self,tenant,principal,command,generation,payload,draft):
-        from backend.economy.treasury.allocation import ReportOffer
-        from dataclasses import asdict
+        from backend.economy.treasury.allocation import ReportOffer, opportunity_terms
         raw=self.opportunity(tenant,draft["demand"])
         if not raw or raw["principal"]!=principal or fingerprint(raw)!=draft["terms_digest"]:
             raise ValueError("fixture demand mismatch")
@@ -296,7 +295,7 @@ class FixtureProvider:
                 offer=ReportOffer(offer_id,tenant,"artifact:review","reviewer",draft["price_cents"],
                          draft["max_liability_cents"],draft["expiry"],principal,draft["lead_id"],
                          draft["workforce_id"],fingerprint(draft["goal"]),"paper:USD")
-                c.execute("INSERT INTO opportunities VALUES(?,?,?)",(tenant,offer_id,canonical(asdict(offer))))
+                c.execute("INSERT INTO opportunities VALUES(?,?,?)",(tenant,offer_id,canonical(opportunity_terms(offer))))
         return self.issue(tenant,principal,command,generation,"work",payload,result,25,commit_effect=commit)
 
 

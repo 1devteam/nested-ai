@@ -1,9 +1,13 @@
 """Bounded commercial ingress and projections over existing report/treasury owners."""
 
-from dataclasses import asdict
 from fastapi import HTTPException
 from backend.core.execution.identity import fingerprint, identity
-from backend.economy.treasury.allocation import Allocation, ReportOffer, InternalOpportunity
+from backend.economy.treasury.allocation import (
+    Allocation,
+    ReportOffer,
+    InternalOpportunity,
+    opportunity_terms,
+)
 from backend.economy.treasury.commercial import (
     CommercialSettlement,
     event_summary,
@@ -88,7 +92,9 @@ class CommercialApplication:
         proposal = await Allocation(self.repo, self.app.observer).propose(
             t,
             [offer],
-            bind_qualification=qualification is not None or offer_id.startswith("offer:"),
+            bind_qualification=qualification is not None
+            or offer_id.startswith("offer:")
+            or offer.required_proof is not None,
             semantic_scopes={offer_id: semantic_scope},
         )
         if proposal["selected"] != offer.identity:
@@ -595,7 +601,7 @@ def verify_offer_response(db, payload, artifact, reader, t, p, depth=0):
     if artifact["status"] != "AGREED" or not isinstance(artifact["offer"], str):
         return False
     raw = reader.opportunity(t, artifact["offer"])
-    return raw == asdict(
+    return raw == opportunity_terms(
         ReportOffer(
             artifact["offer"],
             t,

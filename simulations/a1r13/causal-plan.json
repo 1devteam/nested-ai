@@ -1,0 +1,1 @@
+{"schema":"tgse.causal-pair.v1","tenant":"tenant-a","reference":"326f49a119ab80b2477d8c64ec73dda1eb348f11","warm_case":279,"ablated_case":280,"warm_selected":"premium-history-required","ablated_selected":"ordinary-no-history-requirement","intervention":"withdraw_exact_original_verified_use","status_scope":"isolated_fixture_evidence_only"}

@@ -117,6 +117,42 @@ def db_ready(state):
     raise RuntimeError("Dedicated PostgreSQL did not become ready")
 
 
+def schema_revisions(state):
+    """Read the exact known migration revision using the existing database owner."""
+    from contextlib import closing
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "alembic"))
+    expected = set(ScriptDirectory.from_config(cfg).get_heads())
+    with closing(db_ready(state)) as conn, conn.cursor() as cur:
+        cur.execute("SELECT version_num FROM alembic_version")
+        actual = {row[0] for row in cur.fetchall()}
+    return actual, expected
+
+
+def backup_stopped_native_state():
+    """A reversible, owner-only copy outside the checkout before schema changes."""
+    if (STATE / "postgres" / "postmaster.pid").exists():
+        raise RuntimeError("Stop the existing private PostgreSQL cleanly before upgrade")
+    if not (STATE / "postgres" / "PG_VERSION").is_file() or not (STATE / "jetstream").is_dir():
+        raise RuntimeError("Existing native state is incomplete; restore it before upgrade")
+    for directory, dirs, files in os.walk(STATE, followlinks=False):
+        if any((Path(directory) / entry).is_symlink() for entry in (*dirs, *files)):
+            raise RuntimeError("Symlinked native state requires an operator-managed backup")
+    name = f"{ROOT.name}-a1-native-backup-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
+    target = ROOT.parent / name
+    partial = target.with_name(target.name + ".partial")
+    # Copy only while holding the launcher lock and before starting native services.
+    # Preserve all existing data and credentials; never overwrite a previous backup.
+    shutil.copytree(STATE, partial, ignore=shutil.ignore_patterns("launcher.lock"))
+    partial.chmod(0o700)
+    partial.rename(target)
+    print(f"Private stopped-state backup: {target}", flush=True)
+    return target
+
+
 def configure_database(state):
     """Same migration/grant contract as the selected native service witness."""
     env = app_env(state, configured=False) | {
@@ -141,6 +177,8 @@ def configure_database(state):
         cur.execute("REVOKE UPDATE ON execution_delivery_acks FROM nested_a1_runtime")
         cur.execute("REVOKE UPDATE,DELETE ON governance_audit_events,event_store FROM nested_a1_runtime")
         cur.execute("REVOKE INSERT,UPDATE,DELETE ON missions,scheduled_jobs FROM nested_a1_runtime")
+        cur.execute("REVOKE UPDATE,DELETE ON ile_observation_records,ile_observation_withdrawals,"
+                    "ile_observation_index FROM nested_a1_runtime")
         cur.execute("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO nested_a1_runtime")
     with closing(psycopg2.connect(db_url(RUNTIME, state["runtime_password"]), connect_timeout=3)):
         pass
@@ -347,7 +385,11 @@ def main():
                         help="Explicitly delegate read-only public HTTPS homepage research once")
     parser.add_argument("--allow-public-document-research", action="store_true",
                         help="Delegate public HTTPS document text research once")
+    parser.add_argument("--upgrade-existing", action="store_true",
+                        help="Back up stopped existing native state and explicitly migrate it")
     args = parser.parse_args()
+    if args.upgrade_existing and not args.native_services:
+        parser.error("--upgrade-existing requires --native-services; use the documented Docker backup/migration procedure for container data")
     if args.native_services:
         STATE = ROOT / ".a1-local-native"
     else:
@@ -375,12 +417,29 @@ def main():
                 "configured": False,
             }
             save_private(state_file, state)
+        if args.upgrade_existing:
+            if not state["configured"]:
+                raise RuntimeError("--upgrade-existing is only for a previously configured native installation")
+            backup_stopped_native_state()
         try:
             services = start_native_services(state, children) if args.native_services else ()
             if not args.native_services:
                 compose(state, "up", "-d")
             db_ready(state).close()
             with httpx.Client(trust_env=False, timeout=5) as client:
+                if state["configured"]:
+                    actual, expected = schema_revisions(state)
+                    if actual != expected:
+                        if not args.upgrade_existing:
+                            raise RuntimeError("Existing database requires an explicit migration. "
+                                               "Stop and restart with --native-services --upgrade-existing "
+                                               "(native installer); no data was changed.")
+                        configure_database(state)
+                        if schema_revisions(state)[0] != expected:
+                            raise RuntimeError("Migration head not verified; backup retained")
+                    elif args.upgrade_existing:
+                        # Retry after a previously committed migration/grant interruption.
+                        configure_database(state)
                 if not state["configured"]:
                     configure_database(state)
                     if not state.get("tenant"):

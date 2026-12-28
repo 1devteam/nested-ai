@@ -1,0 +1,19 @@
+{
+  "families":[
+    {"path":["requires","establishes"],"label":"verified_fulfilled","train":["accounting","transport"],"held":["manufacturing","warehousing","education"]},
+    {"path":["assigned_to","qualified_for"],"label":"qualified_assignment","train":["clinic","construction"],"held":["software","shipping","maintenance"]},
+    {"path":["relies_on","independently_confirmed_by"],"label":"grounded_conclusion","train":["agriculture","retail"],"held":["scientific_lab","insurance","energy"]}
+  ],
+  "unrelated_groups":18,
+  "unrelated_size":240,
+  "dense_groups":2,
+  "dense_size":150,
+  "research":[
+    ["Find 3 plumbers in Houston. Do not contact anyone.","plumbing companies","Houston",3],
+    ["Find 2 HVAC companies in Dallas. Do not contact anyone.","hvac companies","Dallas",2]
+  ],
+  "numeric":{"data":{"first":-8,"second":13,"third":-1,"fourth":24,"fifth":7},"analysis_type":"descriptive"},
+  "candidate":{"specification":"function difference_r36(a,b) = a - b"},
+  "report":{"goal":"Find 3 roofers in Dallas and 2 plumbers in Austin. Do not contact anyone.","deliverable":"verified_report"},
+  "negative":"Find 2 roofers in Dallas. Contact them."
+}

@@ -124,13 +124,32 @@ class _SupportIndex:
 
     def __init__(self, active: tuple[Observation, ...], budget: _WorkBudget) -> None:
         self.by_identity: dict[str, Observation] = {}
-        self.successful_uses: dict[tuple[str, str, str], set[str]] = {}
+        self.successful_uses: dict[tuple[str, str, str], list[Observation]] = {}
         for row in active:
             budget.charge()
             self.by_identity[row.identity] = row
             if row.kind == "utilization" and row.outcome == "success":
                 key = (row.subject, row.relationship, row.object)
-                self.successful_uses.setdefault(key, set()).add(row.evidence_group)
+                self.successful_uses.setdefault(key, []).append(row)
+
+    def use_rows(
+        self,
+        relation: Relation,
+        lineage: tuple[str, ...] | set[str],
+        budget: _WorkBudget,
+    ) -> list[Observation]:
+        # Binding requires evidence used by this parent, not merely the same label.
+        budget.charge(len(lineage))
+        bound = set(lineage)
+        rows = []
+        key = (relation.subject, relation.predicate, relation.object)
+        for row in self.successful_uses.get(key, ()):
+            budget.charge(1 + len(row.dependencies))
+            if row.dependencies and all(
+                d in bound and d in self.by_identity for d in row.dependencies
+            ):
+                rows.append(row)
+        return rows
 
     def profile(
         self, relation: Relation, lineage: tuple[str, ...], budget: _WorkBudget
@@ -145,11 +164,10 @@ class _SupportIndex:
                 continue
             if row.kind == "relation":
                 groups.add(row.evidence_group)
-            budget.charge(len(row.context) + 1)
-            contexts.update(row.context)
-            origins.add(row.origin)
-        uses_key = (relation.subject, relation.predicate, relation.object)
-        uses = self.successful_uses.get(uses_key, set())
+                budget.charge(len(row.context) + 1)
+                contexts.update(row.context)
+                origins.add(row.origin)
+        uses = {row.evidence_group for row in self.use_rows(relation, lineage, budget)}
         budget.charge(len(uses) + len(groups) + len(contexts) + len(origins) + 1)
         return SupportProfile(
             tuple(sorted(groups)),
@@ -168,6 +186,10 @@ def _learn_relation_rules(
     blocked: set[Relation],
     policy: InductionPolicy,
     budget: _WorkBudget,
+    candidate_export=None,
+    *,
+    candidate_path_predicates=None,
+    candidate_only=False,
 ) -> tuple[RelationRule, ...]:
     """Find repeated same-endpoint path/label pairs within evidence groups.
 
@@ -207,7 +229,8 @@ def _learn_relation_rules(
         charge(len(direct_rows) * max(1, len(direct_rows).bit_length()))
         for relation in sorted(direct_rows):
             charge()
-            outgoing.setdefault(relation.subject, []).append(relation)
+            if candidate_path_predicates is None or relation.path[0] in candidate_path_predicates:
+                outgoing.setdefault(relation.subject, []).append(relation)
             endpoints.setdefault((relation.subject, relation.object), []).append(relation)
 
         for source in sorted(outgoing):
@@ -253,6 +276,13 @@ def _learn_relation_rules(
 
             visit(source, (), frozenset({source}), ())
 
+    # Expose only unqualified structural candidates for a rebuildable
+    # evidence index; the ordinary rule qualification below stays unchanged.
+    if candidate_export is not None:
+        candidate_export(candidates)
+    if candidate_only:
+        # Passive candidate collection for the index only; never qualifies a rule.
+        return ()
     charge(len(candidates) * max(1, len(candidates).bit_length()))
     learned: list[RelationRule] = []
     ambiguous_paths = {path for path, outputs in outputs_by_path.items() if len(outputs) > 1}
@@ -289,7 +319,10 @@ def _learn_relation_rules(
 
 
 def induce_relations(
-    ledger: ObservationLedger, policy: InductionPolicy = InductionPolicy()
+    ledger: ObservationLedger,
+    policy: InductionPolicy = InductionPolicy(),
+    *,
+    focus: Relation | None = None,
 ) -> InductionResult:
     """Compose directly observed relations into bounded, replayable hypotheses.
 
@@ -311,6 +344,18 @@ def induce_relations(
     try:
         budget.charge(len(ledger.observations))
         all_active = ledger.active()
+        # The ledger is chronological and dependencies point strictly backward.
+        # An explicitly withdrawn source cannot support a dependent observation.
+        # Preserve the immutable history; scope this closure to induction only.
+        if ledger.withdrawn:
+            eligible_dependencies: set[str] = set()
+            retained: list[Observation] = []
+            for row in all_active:
+                budget.charge(1 + len(row.dependencies))
+                if all(ref in eligible_dependencies for ref in row.dependencies):
+                    retained.append(row)
+                    eligible_dependencies.add(row.identity)
+            all_active = tuple(retained)
         invalidated: set[str] = set()
         for row in all_active:
             budget.charge(1 + len(row.contradictions))
@@ -340,8 +385,41 @@ def induce_relations(
         }
         blocked.update(relation for relation, signs in polarity.items() if "refutes" in signs)
         facts = {relation: ids for relation, ids in facts.items() if relation not in blocked}
+        # Composition and learned aliases preserve directed reachability.
+        # A path between the requested endpoints can only use edges on a
+        # directed walk from the subject to the object. Retain this conservative
+        # corridor; do not trim global rule discovery, contradiction processing
+        # or provenance, since a disconnected example may teach/refute a rule.
+        if focus is not None:
+            corridor_outgoing: dict[str, set[str]] = {}
+            corridor_incoming: dict[str, set[str]] = {}
+            for relation in facts:
+                budget.charge(3)
+                corridor_outgoing.setdefault(relation.subject, set()).add(relation.object)
+                corridor_incoming.setdefault(relation.object, set()).add(relation.subject)
+
+            def reachable(start, adjacency):
+                visited = {start}
+                pending = [start]
+                while pending:
+                    node = pending.pop()
+                    neighbors = adjacency.get(node, ())
+                    budget.charge(1 + len(neighbors))
+                    for neighbor in neighbors:
+                        if neighbor not in visited:
+                            visited.add(neighbor)
+                            pending.append(neighbor)
+                return visited
+
+            forward = reachable(focus.subject, corridor_outgoing)
+            backward = reachable(focus.object, corridor_incoming)
+            budget.charge(len(facts))
+            facts = {
+                r: ids for r, ids in facts.items() if r.subject in forward and r.object in backward
+            }
+        # A resource limit is an incomplete answer, not contradicted knowledge.
         if len(facts) > policy.max_hypotheses:
-            raise ValueError("direct relation bound exceeded")
+            return InductionResult((), (), True, (), budget.used)
 
         contradicted_set = set(blocked)
         for row in all_active:
@@ -435,6 +513,10 @@ def induce_relations(
                         budget.charge(len(left_ids) + len(right_ids) + len(candidate.path) + 1)
                         additions[candidate][0].update(left_ids)
                         additions[candidate][0].update(right_ids)
+                        for parent in recursive_parents:
+                            # Retain the actual observations that justified reuse.
+                            for use in support_index.use_rows(parent, relations[parent], budget):
+                                additions[candidate][0].add(use.identity)
                         if cap_reached:
                             break
                     if cap_reached:
@@ -476,7 +558,10 @@ def induce_relations(
                         if candidate in rule_updates:
                             rule_lineage, depth = rule_updates[candidate]
                         elif candidate in relations:
-                            rule_lineage, depth = set(relations[candidate]), depths[candidate]
+                            rule_lineage, depth = (
+                                set(relations[candidate]),
+                                depths[candidate],
+                            )
                         else:
                             rule_lineage, depth = set(), depths[source]
                             new_rule_relations += 1
