@@ -348,13 +348,13 @@ def induce_relations(
         # An explicitly withdrawn source cannot support a dependent observation.
         # Preserve the immutable history; scope this closure to induction only.
         if ledger.withdrawn:
-            eligible: set[str] = set()
+            eligible_dependencies: set[str] = set()
             retained: list[Observation] = []
             for row in all_active:
                 budget.charge(1 + len(row.dependencies))
-                if all(ref in eligible for ref in row.dependencies):
+                if all(ref in eligible_dependencies for ref in row.dependencies):
                     retained.append(row)
-                    eligible.add(row.identity)
+                    eligible_dependencies.add(row.identity)
             all_active = tuple(retained)
         invalidated: set[str] = set()
         for row in all_active:
@@ -391,12 +391,12 @@ def induce_relations(
         # corridor; do not trim global rule discovery, contradiction processing
         # or provenance, since a disconnected example may teach/refute a rule.
         if focus is not None:
-            outgoing: dict[str, set[str]] = {}
-            incoming: dict[str, set[str]] = {}
+            corridor_outgoing: dict[str, set[str]] = {}
+            corridor_incoming: dict[str, set[str]] = {}
             for relation in facts:
                 budget.charge(3)
-                outgoing.setdefault(relation.subject, set()).add(relation.object)
-                incoming.setdefault(relation.object, set()).add(relation.subject)
+                corridor_outgoing.setdefault(relation.subject, set()).add(relation.object)
+                corridor_incoming.setdefault(relation.object, set()).add(relation.subject)
 
             def reachable(start, adjacency):
                 visited = {start}
@@ -411,8 +411,8 @@ def induce_relations(
                             pending.append(neighbor)
                 return visited
 
-            forward = reachable(focus.subject, outgoing)
-            backward = reachable(focus.object, incoming)
+            forward = reachable(focus.subject, corridor_outgoing)
+            backward = reachable(focus.object, corridor_incoming)
             budget.charge(len(facts))
             facts = {
                 r: ids for r, ids in facts.items() if r.subject in forward and r.object in backward

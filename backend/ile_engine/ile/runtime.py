@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
-from typing import Protocol
+from typing import Protocol, cast
 
 from .induction import InductionPolicy, InductionResult, Relation, induce_relations
 from .observations import Observation, ObservationLedger
@@ -31,6 +31,20 @@ class AsyncObservationStore(Protocol):
     async def snapshot(self) -> ObservationLedger:
         """Load and validate the ledger for this store's bound security scope."""
         ...
+
+
+class ScopedAsyncObservationStore(AsyncObservationStore, Protocol):
+    """The optional host-side scoped persistence capability.
+
+    Legacy host stores only need the unscoped base protocol. Callers requesting
+    scoped operations already supply a host that implements this signature.
+    """
+
+    async def append_frame(
+        self, rows: tuple[Observation, ...], *, scope=None
+    ) -> ObservationLedger: ...
+
+    async def withdraw(self, identity: str, *, scope=None) -> ObservationLedger: ...
 
 
 @dataclass(frozen=True)
@@ -106,7 +120,7 @@ class AsyncILELearningRuntime:
     async def observe(self, frame: tuple[Observation, ...], *, scope=None) -> RuntimeResult:
         """Persist a frame through the host store and recompute understanding."""
         ledger = (
-            await self._store.append_frame(frame, scope=scope)
+            await cast(ScopedAsyncObservationStore, self._store).append_frame(frame, scope=scope)
             if scope is not None
             else await self._store.append_frame(frame)
         )
@@ -122,7 +136,7 @@ class AsyncILELearningRuntime:
     async def withdraw(self, identity: str, *, scope=None) -> RuntimeResult:
         """Persist a correction through the host store and recompute dependencies."""
         ledger = (
-            await self._store.withdraw(identity, scope=scope)
+            await cast(ScopedAsyncObservationStore, self._store).withdraw(identity, scope=scope)
             if scope is not None
             else await self._store.withdraw(identity)
         )
