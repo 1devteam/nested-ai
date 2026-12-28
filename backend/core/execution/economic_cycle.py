@@ -926,9 +926,12 @@ class EconomicCycle:
         if evidence is None:
             return None
         from backend.ile_engine.memory_index import Scope
-        frame=commercial_frame(t,evidence)
-        current=await self.app.observer.runtime(t).read(Scope(identities=tuple(x.identity for x in frame)))
-        known={x.identity:x for x in current.ledger.active()}
+
+        frame = commercial_frame(t, evidence)
+        current = await self.app.observer.runtime(t).read(
+            Scope(identities=tuple(x.identity for x in frame))
+        )
+        known = {x.identity: x for x in current.ledger.active()}
         if not all(known.get(x.identity) == x for x in frame):
             return None
         return outcome_binding(t, evidence)
@@ -990,26 +993,53 @@ class EconomicCycle:
                             ):
                                 await self.commercial.reconcile(user, contract)
                             continue
-                        if state["commands"][key]["state"]!="succeeded":
+                        if state["commands"][key]["state"] != "succeeded":
                             continue
-                        acceptance=await self.app.observer._read(self.reader.acceptance,t,contract)
+                        acceptance = await self.app.observer._read(
+                            self.reader.acceptance, t, contract
+                        )
                         if not acceptance:
                             continue
                         # Idle maintenance of an already fully reconciled v1 settlement.
                         # Poll current mutable business records independently. No
                         # cached result may be used for a new allocation/effect.
-                        if (getattr(self.reader,"profile",None)=="configured-paper"
-                            and len(inventory)==1 and inventory[0].get("version")!=2):
+                        if (
+                            getattr(self.reader, "profile", None) == "configured-paper"
+                            and len(inventory) == 1
+                            and inventory[0].get("version") != 2
+                        ):
                             from backend.core.execution.identity import identity
-                            latest=self.repo.tenant_snapshot(t)
-                            decision=latest["acceptances"].get(identity(t,contract))
-                            paid=latest["payment_receipts"].get(identity(t,inventory[0]["provider_id"]))
-                            terms=latest["commands"].get(key,{}).get("intent",{}).get("metadata",{}).get("commercial_offer")
-                            if (decision and paid==inventory[0] and terms
-                                and {k:v for k,v in decision.items() if k!="digest"}==acceptance
-                                and await self.app.observer._read(self.reader.opportunity,t,contract)==terms
-                                and await self.app.observer._read(self.reader.payment,t,paid["provider_id"])==paid
-                                and await self.app.observer.completed_settlement_history(t,contract,latest,require_active=True)):
+
+                            latest = self.repo.tenant_snapshot(t)
+                            decision = latest["acceptances"].get(identity(t, contract))
+                            paid = latest["payment_receipts"].get(
+                                identity(t, inventory[0]["provider_id"])
+                            )
+                            terms = (
+                                latest["commands"]
+                                .get(key, {})
+                                .get("intent", {})
+                                .get("metadata", {})
+                                .get("commercial_offer")
+                            )
+                            if (
+                                decision
+                                and paid == inventory[0]
+                                and terms
+                                and {k: v for k, v in decision.items() if k != "digest"}
+                                == acceptance
+                                and await self.app.observer._read(
+                                    self.reader.opportunity, t, contract
+                                )
+                                == terms
+                                and await self.app.observer._read(
+                                    self.reader.payment, t, paid["provider_id"]
+                                )
+                                == paid
+                                and await self.app.observer.completed_settlement_history(
+                                    t, contract, latest, require_active=True
+                                )
+                            ):
                                 continue
                         if await self._observed(t, contract, state=state):
                             continue

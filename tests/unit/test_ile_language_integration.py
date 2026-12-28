@@ -13,7 +13,11 @@ from backend.database.base import Base
 from backend.database.models import Tenant
 from backend.ile_engine import AsyncILELearningRuntime, SQLAlchemyObservationStore
 from backend.ile_engine.language import interpret_for_work, prepare_work_language
-from backend.ile_engine.models import ILEObservationRecord, ILEObservationWithdrawal, ILEObservationIndex
+from backend.ile_engine.models import (
+    ILEObservationRecord,
+    ILEObservationWithdrawal,
+    ILEObservationIndex,
+)
 from backend.orchestration import mission_executor as mission_module
 
 pytestmark = pytest.mark.unit

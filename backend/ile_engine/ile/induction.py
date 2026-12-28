@@ -187,7 +187,9 @@ def _learn_relation_rules(
     policy: InductionPolicy,
     budget: _WorkBudget,
     candidate_export=None,
-    *, candidate_path_predicates=None, candidate_only=False,
+    *,
+    candidate_path_predicates=None,
+    candidate_only=False,
 ) -> tuple[RelationRule, ...]:
     """Find repeated same-endpoint path/label pairs within evidence groups.
 

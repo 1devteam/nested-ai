@@ -354,9 +354,18 @@ async def source_relationship_frame(
     from backend.ile_engine.ile.frames import MARKER, frame_read
 
     from backend.ile_engine.memory_index import Scope
-    current = await require_runtime().observer.runtime(user["tenant_id"]).read(Scope(identities=(identity,)))
+
+    current = (
+        await require_runtime()
+        .observer.runtime(user["tenant_id"])
+        .read(Scope(identities=(identity,)))
+    )
     anchor = next(
-        (r for r in current.ledger.observations if r.identity == identity and r.relationship == MARKER),
+        (
+            r
+            for r in current.ledger.observations
+            if r.identity == identity and r.relationship == MARKER
+        ),
         None,
     )
     if anchor is None:
@@ -366,25 +375,38 @@ async def source_relationship_frame(
 
 @router.get("/source-lookup")
 async def source_relationship_lookup(
-    role: list[str] = Query(min_length=1,max_length=8),
-    value: list[str] = Query(min_length=1,max_length=8),
+    role: list[str] = Query(min_length=1, max_length=8),
+    value: list[str] = Query(min_length=1, max_length=8),
     user=Depends(get_current_user),
 ):
     """Recall source records by exact role/value, without knowing an evidence ID."""
-    from backend.ile_engine.ile.frames import MARKER,frame_read
-    from backend.ile_engine.memory_index import Scope,MemoryPressure
-    if len(role)!=len(value) or any(not k or len(k)>48 or not v or len(v)>1024 for k,v in zip(role,value)):
-        raise HTTPException(422,"Invalid source role lookup")
-    pairs=tuple(zip(role,value))
+    from backend.ile_engine.ile.frames import MARKER, frame_read
+    from backend.ile_engine.memory_index import Scope, MemoryPressure
+
+    if len(role) != len(value) or any(
+        not k or len(k) > 48 or not v or len(v) > 1024 for k, v in zip(role, value)
+    ):
+        raise HTTPException(422, "Invalid source role lookup")
+    pairs = tuple(zip(role, value))
     try:
-        projection=await require_runtime().observer.runtime(user["tenant_id"]).read(Scope(role_pairs=pairs))
+        projection = (
+            await require_runtime()
+            .observer.runtime(user["tenant_id"])
+            .read(Scope(role_pairs=pairs))
+        )
     except MemoryPressure:
-        raise HTTPException(503,"Source lookup exceeds working capacity; narrow the requested facts")
-    results=[]
+        raise HTTPException(
+            503, "Source lookup exceeds working capacity; narrow the requested facts"
+        )
+    results = []
     for anchor in projection.ledger.observations:
-        if anchor.relationship!=MARKER:continue
-        fact=frame_read(anchor)
-        if all(fact["role_values"].get(k)==v for k,v in pairs):
-            results.append({**fact,"withdrawn":anchor.identity in projection.ledger.withdrawn})
-    return {"records":results,"decoded_records":projection.decoded_records,
-            "stored_records":projection.stored_records}
+        if anchor.relationship != MARKER:
+            continue
+        fact = frame_read(anchor)
+        if all(fact["role_values"].get(k) == v for k, v in pairs):
+            results.append({**fact, "withdrawn": anchor.identity in projection.ledger.withdrawn})
+    return {
+        "records": results,
+        "decoded_records": projection.decoded_records,
+        "stored_records": projection.stored_records,
+    }

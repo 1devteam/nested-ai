@@ -95,7 +95,7 @@ class VerifiedOutcomeObserver:
         proof = db["proofs"].get(rid)
         if not proof:
             return None
-        reader=readback(self.repo.proof_reader)
+        reader = readback(self.repo.proof_reader)
         external = reader.read(tenant, proof["provider_id"])
         if (
             not external
@@ -111,9 +111,9 @@ class VerifiedOutcomeObserver:
             return None
         if delivered and row["acceptance"] != fingerprint({effect: external.artifact}):
             return None
-        frame = self.delivery_frame(tenant,command,payload,external,delivered)
-        ev=frame[0].event
-        native_failure=ev.startswith("verified-native-failure:")
+        frame = self.delivery_frame(tenant, command, payload, external, delivered)
+        ev = frame[0].event
+        native_failure = ev.startswith("verified-native-failure:")
         # The independently accepted Austin record is a richer source
         # experience, not additional capability qualification. Retain the
         # literal values once, reconstruct their directions at read. Do not
@@ -132,8 +132,14 @@ class VerifiedOutcomeObserver:
             for i, (record, assertion) in enumerate(zip(records, assertions, strict=True)):
                 frame += (
                     source_frame(
-                        ev + ":record:" + str(i), ev, ev, (command, external.digest),
-                        record, assertion, artifact["source_observed_at"], external.provider_id,
+                        ev + ":record:" + str(i),
+                        ev,
+                        ev,
+                        (command, external.digest),
+                        record,
+                        assertion,
+                        artifact["source_observed_at"],
+                        external.provider_id,
                     ),
                 )
         if native_failure:
@@ -156,10 +162,10 @@ class VerifiedOutcomeObserver:
         return frame
 
     @staticmethod
-    def delivery_frame(tenant,command,payload,external,delivered):
+    def delivery_frame(tenant, command, payload, external, delivered):
         """One original base observation representation; callers verify authority."""
-        criteria=payload.get("criteria")
-        contract=payload.get("artifact_contract") or payload.get("specialized_contract")
+        criteria = payload.get("criteria")
+        contract = payload.get("artifact_contract") or payload.get("specialized_contract")
         native_failure = bool(
             payload.get("execution") in ("ile_read_only", "native_contract") and not delivered
         )
@@ -210,64 +216,97 @@ class VerifiedOutcomeObserver:
         return frame
 
     @staticmethod
-    def historical_receipt(state,tenant,command):
+    def historical_receipt(state, tenant, command):
         """Verify the committed local binding, not current provider truth.
         Only historical equality checks may use this helper.
         """
         try:
-            row=state["commands"].get(command)
-            if (not row or row["tenant"]!=tenant or row["state"]!="succeeded"
-                or set(row["intent"]["effects"])!={"work"}
-                or fingerprint(row["intent"])!=row["intent_digest"]
-                or row["terminal_receipt"]!=fingerprint([command,row["acceptance"]])):
+            row = state["commands"].get(command)
+            if (
+                not row
+                or row["tenant"] != tenant
+                or row["state"] != "succeeded"
+                or set(row["intent"]["effects"]) != {"work"}
+                or fingerprint(row["intent"]) != row["intent_digest"]
+                or row["terminal_receipt"] != fingerprint([command, row["acceptance"]])
+            ):
                 return None
-            payload=row["intent"]["effects"]["work"]
-            matches=[(rid,r) for rid,r in state["receipts"].items() if r["command"]==command and r["effect"]=="work" and r["outcome"]=="SUCCESS"]
-            if len(matches)!=1:return None
-            rid,receipt=matches[0]
-            p=ProviderReceipt(**state["proofs"][rid]);p.validate_shape()
-            if (rid!=identity(tenant,p.provider_id) or p.tenant!=tenant or p.principal!=row["principal"]
-                or p.command!=command or p.effect!="work" or p.outcome!="SUCCESS"
-                or p.generation!=receipt["generation"] or p.digest!=receipt["digest"]
-                or p.payload_digest!=fingerprint(payload) or p.artifact!=p.result_digest
-                or row["acceptance"]!=fingerprint({"work":p.artifact})):
+            payload = row["intent"]["effects"]["work"]
+            matches = [
+                (rid, r)
+                for rid, r in state["receipts"].items()
+                if r["command"] == command and r["effect"] == "work" and r["outcome"] == "SUCCESS"
+            ]
+            if len(matches) != 1:
                 return None
-            j=state["journals"].get(identity(tenant,"usage:"+p.provider_id))
-            if not j or j["tenant"]!=tenant or j["postings"]!={"cash":-p.cost_cents,"expense":p.cost_cents}:
+            rid, receipt = matches[0]
+            p = ProviderReceipt(**state["proofs"][rid])
+            p.validate_shape()
+            if (
+                rid != identity(tenant, p.provider_id)
+                or p.tenant != tenant
+                or p.principal != row["principal"]
+                or p.command != command
+                or p.effect != "work"
+                or p.outcome != "SUCCESS"
+                or p.generation != receipt["generation"]
+                or p.digest != receipt["digest"]
+                or p.payload_digest != fingerprint(payload)
+                or p.artifact != p.result_digest
+                or row["acceptance"] != fingerprint({"work": p.artifact})
+            ):
                 return None
-            return row,p,payload
-        except (KeyError,TypeError,ValueError):
+            j = state["journals"].get(identity(tenant, "usage:" + p.provider_id))
+            if (
+                not j
+                or j["tenant"] != tenant
+                or j["postings"] != {"cash": -p.cost_cents, "expense": p.cost_cents}
+            ):
+                return None
+            return row, p, payload
+        except (KeyError, TypeError, ValueError):
             return None
 
-    async def history_entries(self,tenant,ids):
-        return await SQLAlchemyObservationStore(self.session_factory,tenant).read_historical_entries(ids)
+    async def history_entries(self, tenant, ids):
+        return await SQLAlchemyObservationStore(
+            self.session_factory, tenant
+        ).read_historical_entries(ids)
 
-    async def completed_work_history(self,tenant,command,state):
+    async def completed_work_history(self, tenant, command, state):
         """Existing successful fixture work already independently observed.
         No conclusion, acceptance, capability grant, or new observation.
         """
-        local=self.historical_receipt(state,tenant,command)
-        if not local:return False
-        row,p,payload=local
-        if (payload.get("source_mode") or not (payload.get("criteria") or payload.get("artifact_contract") or payload.get("specialized_contract"))):
+        local = self.historical_receipt(state, tenant, command)
+        if not local:
             return False
-        expected=self.delivery_frame(tenant,command,payload,p,True)
-        if expected[0].subject=="capability:reviewer":
+        row, p, payload = local
+        if payload.get("source_mode") or not (
+            payload.get("criteria")
+            or payload.get("artifact_contract")
+            or payload.get("specialized_contract")
+        ):
+            return False
+        expected = self.delivery_frame(tenant, command, payload, p, True)
+        if expected[0].subject == "capability:reviewer":
             from backend.economy.treasury.experience import service_signature
-            parent=row["intent"].get("parent")
-            signature=service_signature(state,parent) if parent else ()
-            if not signature:return False
-            expected+=self.scope_observations(expected[0].event,command,p.artifact,signature)
-        archived=await self.history_entries(tenant,[r.identity for r in expected])
-        known={r.identity:r for r in archived.observations}
-        return all(known.get(r.identity)==r for r in expected)
 
-    async def catch_up(self,tenant,command,*,state=None):
+            parent = row["intent"].get("parent")
+            signature = service_signature(state, parent) if parent else ()
+            if not signature:
+                return False
+            expected += self.scope_observations(expected[0].event, command, p.artifact, signature)
+        archived = await self.history_entries(tenant, [r.identity for r in expected])
+        known = {r.identity: r for r in archived.observations}
+        return all(known.get(r.identity) == r for r in expected)
+
+    async def catch_up(self, tenant, command, *, state=None):
         # Only maintenance; actual work completion still verifies provider.
-        state=self.repo.tenant_snapshot(tenant) if state is None else state
-        if getattr(self.repo.proof_reader,"profile",None)=="configured-paper" and await self.completed_work_history(tenant,command,state):
+        state = self.repo.tenant_snapshot(tenant) if state is None else state
+        if getattr(
+            self.repo.proof_reader, "profile", None
+        ) == "configured-paper" and await self.completed_work_history(tenant, command, state):
             return True
-        return await self.observe(tenant,command)
+        return await self.observe(tenant, command)
 
     @staticmethod
     def research_scope(criteria):
@@ -352,13 +391,24 @@ class VerifiedOutcomeObserver:
         keep a misleading healthy status. The exact append bound stays authoritative.
         """
         from backend.ile_engine.sql_store import archive_status
+
         try:
-            with self.repo.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            with self.repo.engine.connect().execution_options(
+                isolation_level="REPEATABLE READ"
+            ) as conn:
                 with conn.begin():
                     self.repo.scoped(conn, tenant)
                     from sqlalchemy import text
-                    for table in ("ile_observation_records","ile_observation_index","ile_observation_withdrawals"):
-                        if not conn.execute(text("SELECT has_table_privilege(current_user,:table,'INSERT')"),{"table":table}).scalar():
+
+                    for table in (
+                        "ile_observation_records",
+                        "ile_observation_index",
+                        "ile_observation_withdrawals",
+                    ):
+                        if not conn.execute(
+                            text("SELECT has_table_privilege(current_user,:table,'INSERT')"),
+                            {"table": table},
+                        ).scalar():
                             raise ValueError("evidence writer unavailable")
                     return archive_status(conn, tenant)
         except Exception:
@@ -381,7 +431,9 @@ class VerifiedOutcomeObserver:
         ) as conn:
             with conn.begin():
                 self.repo.scoped(conn, tenant)
-                ledger = committed_evidence(conn, tenant, scopes=(Scope(subjects=(self.research_scope(criteria),)),))
+                ledger = committed_evidence(
+                    conn, tenant, scopes=(Scope(subjects=(self.research_scope(criteria),)),)
+                )
         if ledger is None:
             return None
         active = ledger.active()
@@ -462,7 +514,7 @@ class VerifiedOutcomeObserver:
         review receipt and its verified family establish these two edges.
         """
         from backend.core.execution.artifacts import proof_binding
-        from backend.economy.treasury.experience import service_signature, service_scope_category
+        from backend.economy.treasury.experience import service_signature
 
         if base[0].subject != "capability:reviewer" or base[0].polarity != "supports":
             return ()
@@ -491,11 +543,14 @@ class VerifiedOutcomeObserver:
             actual.append((category, city, len(records)))
         if tuple(sorted(actual)) != signature:
             return ()
-        return self.scope_observations(base[0].event,command,binding["artifact_digest"],signature)
+        return self.scope_observations(
+            base[0].event, command, binding["artifact_digest"], signature
+        )
 
     @staticmethod
-    def scope_observations(event,command,artifact_digest,signature):
+    def scope_observations(event, command, artifact_digest, signature):
         from backend.economy.treasury.experience import service_scope_category
+
         scope = "category:" + service_scope_category(signature)
         artifact_node = "review:" + artifact_digest
         ctx = (command, artifact_digest, scope)
@@ -603,7 +658,7 @@ class VerifiedOutcomeObserver:
     async def observe(self, tenant, command):
         runtime = self.runtime(tenant)
         previous = None
-        scope=Scope(context=(command,))
+        scope = Scope(context=(command,))
         if getattr(self.repo.proof_reader, "source_mode", "fixture") != "fixture":
             previous = await runtime.read(scope)
             if await self._read(self.observed_public_receipt, tenant, command, previous.ledger):
@@ -611,9 +666,12 @@ class VerifiedOutcomeObserver:
         frame = await self._read(self._work_frame, tenant, command)
         if frame is None:
             return None
-        event=frame[0].event
-        scope=Scope(context=(command,),events=(event,event.replace("verified-native-failure:","verified:",1)))
-        previous=await runtime.read(scope)
+        event = frame[0].event
+        scope = Scope(
+            context=(command,),
+            events=(event, event.replace("verified-native-failure:", "verified:", 1)),
+        )
+        previous = await runtime.read(scope)
         # Upgrade prior R5 negative attribution without editing history. Exact
         # same independently verified receipt, old relation, and old polarity
         # are prerequisites; do not withdraw any valid competence evidence.
@@ -638,14 +696,14 @@ class VerifiedOutcomeObserver:
             known = {x.identity: x for x in previous.ledger.observations}
             for old in (old_ability, old_definition):
                 if known.get(old.identity) == old and old.identity not in previous.ledger.withdrawn:
-                    previous = await runtime.withdraw(old.identity,scope=scope)
+                    previous = await runtime.withdraw(old.identity, scope=scope)
         known = {x.identity: x for x in previous.ledger.observations}
         if all(known.get(r.identity) == r for r in frame):
             result = previous
         else:
             if any(r.identity in known for r in frame):
                 raise ValueError("conflicting evidence replay")
-            result = await runtime.observe(frame,scope=scope)
+            result = await runtime.observe(frame, scope=scope)
         # Append the new perspective separately: old exact observation frames
         # remain replayable and never acquire a fabricated historical label.
         if (
@@ -656,7 +714,7 @@ class VerifiedOutcomeObserver:
         ):
             review_scope = await self._read(self.review_scope_frame, tenant, command, frame)
             if review_scope:
-                result = await runtime.observe(review_scope,scope=scope)
+                result = await runtime.observe(review_scope, scope=scope)
         if any(r.origin == "independent-fixture-task-fulfillment" for r in frame):
             # A verified historical source shortfall is immutable; later inventory
             # additions invalidate its current use, not the old observation.
@@ -664,7 +722,7 @@ class VerifiedOutcomeObserver:
             if not any(r.identity == sid for r in result.ledger.observations):
                 shortage = await self._read(self.source_shortfall_frame, tenant, command, frame)
                 if shortage:
-                    result = await runtime.observe(shortage,scope=scope)
+                    result = await runtime.observe(shortage, scope=scope)
         return result
 
     @staticmethod
@@ -700,7 +758,11 @@ class VerifiedOutcomeObserver:
         from backend.ile_engine.ile.relevance import focused_induction
 
         relation = VerifiedOutcomeObserver.proof_relation(result["capability"], requirement)
-        induction = selected_induction(ledger,relation) if isinstance(ledger,Projection) else focused_induction(ledger, relation)[0]
+        induction = (
+            selected_induction(ledger, relation)
+            if isinstance(ledger, Projection)
+            else focused_induction(ledger, relation)[0]
+        )
         found = induction.find(relation)
         mode = "indeterminate" if induction.truncated else "qualified" if found else "unqualified"
         result["required_proof"] = {
@@ -721,90 +783,184 @@ class VerifiedOutcomeObserver:
 
         relation = VerifiedOutcomeObserver.qualification_relation(capability, category)
         base = VerifiedOutcomeObserver.qualification_result(
-            selected_induction(ledger,relation) if isinstance(ledger,Projection) else focused_induction(ledger, relation)[0], capability, category
+            (
+                selected_induction(ledger, relation)
+                if isinstance(ledger, Projection)
+                else focused_induction(ledger, relation)[0]
+            ),
+            capability,
+            category,
         )
         return VerifiedOutcomeObserver.bind_required_proof(ledger, base, required_proof)
 
     async def qualification(self, tenant, capability, category, required_proof=None):
         relation = self.qualification_relation(capability, category)
-        focuses = (relation,) + ((self.proof_relation(capability,required_proof),) if required_proof is not None else ())
+        focuses = (relation,) + (
+            (self.proof_relation(capability, required_proof),) if required_proof is not None else ()
+        )
         projected = await self.runtime(tenant).proof_snapshot(focuses)
-        return self.qualification_from(projected,capability,category,required_proof)
+        return self.qualification_from(projected, capability, category, required_proof)
 
     async def supports(self, tenant, capability, category):
         relation = self.qualification_relation(capability, category)
         current = await self.runtime(tenant).current(focus=relation)
         return not current.induction.truncated and current.induction.find(relation) is not None
 
-    async def completed_settlement_history(self,tenant,contract,state,*,require_active=False):
+    async def completed_settlement_history(self, tenant, contract, state, *, require_active=False):
         """Only historical v1 fully paid observations; no current business proof.
         New or incomplete frames, v2 events and ambiguous inputs fall through.
         """
         try:
-            decision=state["acceptances"].get(identity(tenant,contract))
-            if not decision or decision["status"]!="ACCEPTED":return False
-            key=decision["command"];row=state["commands"][key];plan=state["plans"][key]
-            terms=row["intent"]["metadata"]["commercial_offer"]
-            q=row["intent"]["metadata"].get("qualification") or {}
-            if (row["tenant"]!=tenant or row["state"]!="succeeded" or row["intent_digest"]!=fingerprint(row["intent"])
-                or row["terminal_receipt"]!=fingerprint([key,row["acceptance"]])
-                or row["intent"].get("workforce_plan")!=fingerprint(plan["nodes"])
-                or (plan["tenant"],plan["principal"])!=(tenant,row["principal"])
-                or terms["identity"]!=contract or terms["tenant"]!=tenant
-                or q.get("mode")!="qualified" or not requirement_matches(q,terms)
-                or decision["digest"]!=fingerprint({k:v for k,v in decision.items() if k!="digest"})):
+            decision = state["acceptances"].get(identity(tenant, contract))
+            if not decision or decision["status"] != "ACCEPTED":
                 return False
-            raw={k:v for k,v in decision.items() if k!="digest"}
-            if raw!={"tenant":tenant,"contract":contract,"command":key,"artifact":decision["artifact"],
-                      "amount_cents":terms["collectible_cents"],"status":"ACCEPTED"}:return False
-            payments=[p for p in state["payment_receipts"].values() if (p["tenant"],p["contract"])==(tenant,contract)]
-            if len(payments)!=1:return False
-            payment=payments[0];rid=payment["provider_id"]
-            if payment!={"tenant":tenant,"contract":contract,"acceptance":decision["digest"],"amount_cents":decision["amount_cents"],
-                         "book":"paper:USD","provider_id":rid,"status":"SETTLED"}:return False
-            j=state["journals"].get(identity(tenant,"payment:"+rid))
-            if not j or j["tenant"]!=tenant or j["postings"]!={"cash":payment["amount_cents"],"revenue":-payment["amount_cents"]}:return False
-            reserve=state["reservations"].get(key)
-            if not reserve or reserve["open"] or reserve["remaining"] or reserve["authorized"]!=terms["liability_cents"]:return False
-            review=None;used={};receipts={}
-            for task,node in plan["nodes"].items():
-                child=state["bindings"].get(identity(key,task))
-                local=self.historical_receipt(state,tenant,child)
-                if not local:return False
-                c,p,payload=local
-                if c["principal"]!=row["principal"] or c["intent"].get("parent")!=key or c["intent"].get("task")!=task:return False
-                used[child]=p.cost_cents;receipts[task]=c["terminal_receipt"]
-                if node.get("artifact_contract")=="review":
-                    if review is not None or payload.get("artifact_contract")!="review":return False
-                    review={"command":child,"receipt":c["terminal_receipt"],"provider_id":p.provider_id,"artifact_digest":p.artifact}
-            if (not review or review["artifact_digest"]!=decision["artifact"] or row["acceptance"]!=fingerprint(receipts)
-                or reserve["used"]!=used or sum(used.values())>reserve["authorized"]):return False
+            key = decision["command"]
+            row = state["commands"][key]
+            plan = state["plans"][key]
+            terms = row["intent"]["metadata"]["commercial_offer"]
+            q = row["intent"]["metadata"].get("qualification") or {}
+            if (
+                row["tenant"] != tenant
+                or row["state"] != "succeeded"
+                or row["intent_digest"] != fingerprint(row["intent"])
+                or row["terminal_receipt"] != fingerprint([key, row["acceptance"]])
+                or row["intent"].get("workforce_plan") != fingerprint(plan["nodes"])
+                or (plan["tenant"], plan["principal"]) != (tenant, row["principal"])
+                or terms["identity"] != contract
+                or terms["tenant"] != tenant
+                or q.get("mode") != "qualified"
+                or not requirement_matches(q, terms)
+                or decision["digest"]
+                != fingerprint({k: v for k, v in decision.items() if k != "digest"})
+            ):
+                return False
+            raw = {k: v for k, v in decision.items() if k != "digest"}
+            if raw != {
+                "tenant": tenant,
+                "contract": contract,
+                "command": key,
+                "artifact": decision["artifact"],
+                "amount_cents": terms["collectible_cents"],
+                "status": "ACCEPTED",
+            }:
+                return False
+            payments = [
+                p
+                for p in state["payment_receipts"].values()
+                if (p["tenant"], p["contract"]) == (tenant, contract)
+            ]
+            if len(payments) != 1:
+                return False
+            payment = payments[0]
+            rid = payment["provider_id"]
+            if payment != {
+                "tenant": tenant,
+                "contract": contract,
+                "acceptance": decision["digest"],
+                "amount_cents": decision["amount_cents"],
+                "book": "paper:USD",
+                "provider_id": rid,
+                "status": "SETTLED",
+            }:
+                return False
+            j = state["journals"].get(identity(tenant, "payment:" + rid))
+            if (
+                not j
+                or j["tenant"] != tenant
+                or j["postings"]
+                != {"cash": payment["amount_cents"], "revenue": -payment["amount_cents"]}
+            ):
+                return False
+            reserve = state["reservations"].get(key)
+            if (
+                not reserve
+                or reserve["open"]
+                or reserve["remaining"]
+                or reserve["authorized"] != terms["liability_cents"]
+            ):
+                return False
+            review = None
+            used = {}
+            receipts = {}
+            for task, node in plan["nodes"].items():
+                child = state["bindings"].get(identity(key, task))
+                local = self.historical_receipt(state, tenant, child)
+                if not local:
+                    return False
+                c, p, payload = local
+                if (
+                    c["principal"] != row["principal"]
+                    or c["intent"].get("parent") != key
+                    or c["intent"].get("task") != task
+                ):
+                    return False
+                used[child] = p.cost_cents
+                receipts[task] = c["terminal_receipt"]
+                if node.get("artifact_contract") == "review":
+                    if review is not None or payload.get("artifact_contract") != "review":
+                        return False
+                    review = {
+                        "command": child,
+                        "receipt": c["terminal_receipt"],
+                        "provider_id": p.provider_id,
+                        "artifact_digest": p.artifact,
+                    }
+            if (
+                not review
+                or review["artifact_digest"] != decision["artifact"]
+                or row["acceptance"] != fingerprint(receipts)
+                or reserve["used"] != used
+                or sum(used.values()) > reserve["authorized"]
+            ):
+                return False
             # Only compare already-existing exact representations, never write from this local view.
-            evidence={"terms":terms,"decision":decision,"payment":payment,"review_binding":review,"status":"settled"}
-            base=commercial_frame(tenant,evidence)
-            group="verified:"+fingerprint([tenant,review["provider_id"]])
-            use_event="verified-commercial-use:"+fingerprint([tenant,key,decision["digest"]])
-            classification_event="verified-service-class:"+fingerprint([tenant,decision["digest"],rid])
-            ids=[o.identity for o in base]+[group+":scope-review",group+":scope-definition",classification_event+":classification"]
-            ids += [use_event+suffix for suffix in (":use",":application",":required-use",":required-application")]
+            evidence = {
+                "terms": terms,
+                "decision": decision,
+                "payment": payment,
+                "review_binding": review,
+                "status": "settled",
+            }
+            base = commercial_frame(tenant, evidence)
+            group = "verified:" + fingerprint([tenant, review["provider_id"]])
+            use_event = "verified-commercial-use:" + fingerprint([tenant, key, decision["digest"]])
+            classification_event = "verified-service-class:" + fingerprint(
+                [tenant, decision["digest"], rid]
+            )
+            ids = [o.identity for o in base] + [
+                group + ":scope-review",
+                group + ":scope-definition",
+                classification_event + ":classification",
+            ]
+            ids += [
+                use_event + suffix
+                for suffix in (":use", ":application", ":required-use", ":required-application")
+            ]
             ids += q.get("dependencies") or []
             ids += (q.get("required_proof") or {}).get("dependencies") or []
-            archive=await self.history_entries(tenant,ids)
-            classification=self.commercial_classification_frame(tenant,state,evidence,archive)
-            if terms.get("service_classification") is not None and not classification:return False
-            use=self.commercial_utilization_frame(tenant,state,evidence,archive)
-            if not use:return False
-            known={r.identity:r for r in archive.observations}
-            return all(known.get(r.identity)==r for r in base+classification+use) and (
-                not require_active or all(r.identity not in archive.withdrawn for r in base))
-        except (ValueError,TypeError,KeyError):
+            archive = await self.history_entries(tenant, ids)
+            classification = self.commercial_classification_frame(tenant, state, evidence, archive)
+            if terms.get("service_classification") is not None and not classification:
+                return False
+            use = self.commercial_utilization_frame(tenant, state, evidence, archive)
+            if not use:
+                return False
+            known = {r.identity: r for r in archive.observations}
+            return all(known.get(r.identity) == r for r in base + classification + use) and (
+                not require_active or all(r.identity not in archive.withdrawn for r in base)
+            )
+        except (ValueError, TypeError, KeyError):
             return False
 
-    async def catch_up_commercial(self,tenant,contract,*,state=None):
-        state=self.repo.tenant_snapshot(tenant) if state is None else state
-        if getattr(self.repo.proof_reader,"profile",None)=="configured-paper" and await self.completed_settlement_history(tenant,contract,state):
+    async def catch_up_commercial(self, tenant, contract, *, state=None):
+        state = self.repo.tenant_snapshot(tenant) if state is None else state
+        if getattr(
+            self.repo.proof_reader, "profile", None
+        ) == "configured-paper" and await self.completed_settlement_history(
+            tenant, contract, state
+        ):
             return True
-        return await self.observe_commercial(tenant,contract)
+        return await self.observe_commercial(tenant, contract)
 
     async def observe_commercial(self, tenant, contract):
         """Update current commercial evidence without refuting technical skill."""
@@ -826,25 +982,34 @@ class VerifiedOutcomeObserver:
         # Scope the raw historic inspection to this contract, its exact review
         # evidence group and the bound utilization premises (which may be cold).
         subject = "commercial:contract:" + fingerprint(contract)
-        payment_events=book_events(state,tenant,contract)
-        ids=set(next_ids)
+        payment_events = book_events(state, tenant, contract)
+        ids = set(next_ids)
         for event in payment_events:
-            if event.get("kind")!="refund":
-                ids.add("verified-payment:"+fingerprint([tenant,event["provider_id"]])+":ability")
-        commands=()
-        groups=()
+            if event.get("kind") != "refund":
+                ids.add(
+                    "verified-payment:" + fingerprint([tenant, event["provider_id"]]) + ":ability"
+                )
+        commands = ()
+        groups = ()
         if evidence:
-            key=evidence["decision"]["command"]
-            commands=(key,)
+            key = evidence["decision"]["command"]
+            commands = (key,)
             if evidence.get("review_binding"):
-                review=evidence["review_binding"]
-                groups=("verified:"+fingerprint([tenant,review["provider_id"]]),)
-                commands+=(review["command"],)
-            binding=state["commands"].get(key,{}).get("intent",{}).get("metadata",{}).get("qualification") or {}
+                review = evidence["review_binding"]
+                groups = ("verified:" + fingerprint([tenant, review["provider_id"]]),)
+                commands += (review["command"],)
+            binding = (
+                state["commands"]
+                .get(key, {})
+                .get("intent", {})
+                .get("metadata", {})
+                .get("qualification")
+                or {}
+            )
             ids.update(binding.get("dependencies") or [])
             ids.update((binding.get("required_proof") or {}).get("dependencies") or [])
-        scope=Scope(identities=tuple(ids),subjects=(subject,),context=commands,groups=groups)
-        current=await runtime.read(scope)
+        scope = Scope(identities=tuple(ids), subjects=(subject,), context=commands, groups=groups)
+        current = await runtime.read(scope)
         # Earlier closure observations are history, not necessarily current truth.
         for old in current.ledger.observations:
             if (
@@ -853,7 +1018,7 @@ class VerifiedOutcomeObserver:
                 and old.identity not in next_ids
                 and old.identity not in current.ledger.withdrawn
             ):
-                current = await runtime.withdraw(old.identity,scope=scope)
+                current = await runtime.withdraw(old.identity, scope=scope)
         if (
             summary
             and summary["refund_cents"] > 0
@@ -866,7 +1031,7 @@ class VerifiedOutcomeObserver:
                     continue
                 oid = "verified-payment:" + fingerprint([tenant, x["provider_id"]]) + ":ability"
                 if oid in known and oid not in current.ledger.withdrawn:
-                    current = await runtime.withdraw(oid,scope=scope)
+                    current = await runtime.withdraw(oid, scope=scope)
             ev = "verified-adjustment:" + fingerprint([tenant, contract, summary["event_ids"]])
             if ev + ":net" not in {x.identity for x in current.ledger.observations}:
                 current = await runtime.observe(
@@ -882,7 +1047,8 @@ class VerifiedOutcomeObserver:
                             context=(fingerprint(summary["event_ids"]),),
                             polarity="supports",
                         ),
-                    ),scope=scope
+                    ),
+                    scope=scope,
                 )
         if not frame:
             return current if summary else None
@@ -890,7 +1056,7 @@ class VerifiedOutcomeObserver:
         if not all(known.get(x.identity) == x for x in frame):
             if any(x.identity in known for x in frame):
                 raise ValueError("commercial evidence replay conflict")
-            current = await runtime.observe(frame,scope=scope)
+            current = await runtime.observe(frame, scope=scope)
         classification = self.commercial_classification_frame(
             tenant, state, evidence, current.ledger
         )
@@ -899,7 +1065,7 @@ class VerifiedOutcomeObserver:
             if not all(known.get(x.identity) == x for x in classification):
                 if any(x.identity in known for x in classification):
                     raise ValueError("commercial classification replay conflict")
-                current = await runtime.observe(classification,scope=scope)
+                current = await runtime.observe(classification, scope=scope)
         use = self.commercial_utilization_frame(tenant, state, evidence, current.ledger)
         if not use:
             return current
@@ -910,7 +1076,7 @@ class VerifiedOutcomeObserver:
             return current
         if any(x.identity in known for x in use):
             raise ValueError("commercial utilization replay conflict")
-        return await runtime.observe(use,scope=scope)
+        return await runtime.observe(use, scope=scope)
 
     @staticmethod
     def commercial_utilization_frame(tenant, state, evidence, ledger):

@@ -72,7 +72,8 @@ class ILEObservationIndex(Base):
         ForeignKeyConstraint(
             ["tenant_id", "identity"],
             ["ile_observation_records.tenant_id", "ile_observation_records.identity"],
-            name="fk_ile_index_observation", ondelete="RESTRICT",
+            name="fk_ile_index_observation",
+            ondelete="RESTRICT",
         ),
     )
     tenant_id = Column(String(50), primary_key=True)

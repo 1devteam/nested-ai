@@ -201,6 +201,7 @@ def evaluate_work(intent, effect, artifact, reader, tenant, *, db=None, principa
 
 def evaluate_command(db, key, reader):
     from backend.core.execution.readback import readback
+
     reader = readback(reader)
     row = db["commands"][key]
     proofs = {

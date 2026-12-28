@@ -29,6 +29,7 @@ def acquisition_cost(db, reader, t, p, contract):
     # An independently accepted negotiated offer is tied to its originating
     # canonical proposal and submission. Attribute those actual costs exactly.
     from backend.core.execution.readback import readback
+
     reader = readback(reader)
     if not contract.startswith("offer:"):
         return 0
@@ -64,6 +65,7 @@ def acquisition_cost(db, reader, t, p, contract):
 
 def commercial_evidence(db, reader, tenant, contract):
     from backend.core.execution.readback import readback
+
     reader = readback(reader)
     decision = db["acceptances"].get(identity(tenant, contract))
     if not decision:
@@ -283,9 +285,12 @@ async def cohort_experience(
             unresolved.append(contract)
             continue
         from backend.ile_engine.memory_index import Scope
+
         frame = commercial_frame(tenant, evidence)
-        current = await observer.runtime(tenant).read(Scope(identities=tuple(x.identity for x in frame)))
-        known = {x.identity:x for x in current.ledger.active()}
+        current = await observer.runtime(tenant).read(
+            Scope(identities=tuple(x.identity for x in frame))
+        )
+        known = {x.identity: x for x in current.ledger.active()}
         if not all(known.get(x.identity) == x for x in frame):
             unresolved.append(contract)
             continue

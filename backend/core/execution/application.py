@@ -966,7 +966,7 @@ class Application:
                 )
             for k in keys:
                 row = snapshot["commands"][k]
-                if row["state"] not in ("succeeded","failed"):
+                if row["state"] not in ("succeeded", "failed"):
                     row = self.repo.tenant_snapshot(t)["commands"][k]
                 if "parent" in row["intent"] and (
                     mode != "scan" or row["state"] not in ("succeeded", "failed")
@@ -984,7 +984,7 @@ class Application:
                     # it cannot create payment, rerun work, or decide customer acceptance.
                     contract = row["intent"]["commercial"]["contract"]
                     try:
-                        await self.observer.catch_up_commercial(t,contract,state=snapshot)
+                        await self.observer.catch_up_commercial(t, contract, state=snapshot)
                     except Exception as exc:
                         self.trace.append(
                             {
@@ -998,7 +998,7 @@ class Application:
                 ):
                     # Replay-safe observer catch-up after a lost terminal acknowledgement.
                     try:
-                        await self.observer.catch_up(t,k,state=snapshot)
+                        await self.observer.catch_up(t, k, state=snapshot)
                     except Exception as exc:
                         self.trace.append({"command": k, "observation_pending": type(exc).__name__})
         return results
